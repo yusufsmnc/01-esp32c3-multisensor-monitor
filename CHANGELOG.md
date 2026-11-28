@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 - On-board blue LED (GPIO8, active LOW) blinking with the 1 s heartbeat (#18).
 - BOOT button (GPIO9, active LOW) sampled every 10 ms with a 30 ms counter-based debounce;
@@ -29,6 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console on the internal USB-Serial/JTAG; 4 MB flash configuration (#13).
 - CI: ESP-IDF v6.1.1 build (warnings in project code fail the build) and Cppcheck (#14, #15).
 
-<!-- No release tags yet; links point to the last commit of 0.1.0 (6ba0e75). -->
-[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/6ba0e75...HEAD
-[0.1.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/tree/6ba0e75
+[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/releases/tag/v0.1.0
