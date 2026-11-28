@@ -77,7 +77,7 @@ static void log_boot_info(void)
     ESP_LOGI(TAG, "[app] chip: model=%d rev=v%u.%u cores=%u", (int)chip.model, (unsigned)(chip.revision / 100U),
              (unsigned)(chip.revision % 100U), (unsigned)chip.cores);
 
-  uint32_t flash_size = 0U;
+    uint32_t flash_size = 0U;
     esp_err_t err = esp_flash_get_size(NULL, &flash_size);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "[app] flash: size=%" PRIu32 " bytes", flash_size);
