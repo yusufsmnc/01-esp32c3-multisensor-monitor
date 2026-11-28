@@ -12,3 +12,12 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # Flash size: 4 MB, verified from the spi_flash driver detection log
 # ("Detected size(4096k)") on 2026-11-20. Default (2 MB) left half unused.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Logging (docs/logging.md). Pinned explicitly although they equal the IDF
+# defaults, because the log standard depends on them:
+# - INFO is the default and maximum level, so ESP_LOGD/ESP_LOGV calls are
+#   compiled out of release builds.
+# - esp_err_to_name() returns names ("ESP_ERR_TIMEOUT") instead of "UNKNOWN ERROR".
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=y

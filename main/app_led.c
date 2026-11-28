@@ -36,10 +36,10 @@ esp_err_t app_led_init(void)
     if (err == ESP_OK) {
         s_initialized = true;
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGI(TAG, "[led] init: gpio=%d active_level=%u", (int)APP_LED_GPIO, (unsigned)APP_LED_ACTIVE_LEVEL);
+        ESP_LOGI(TAG, "init: gpio=%d active_level=%u", (int)APP_LED_GPIO, (unsigned)APP_LED_ACTIVE_LEVEL);
     } else {
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGE(TAG, "[led] init: gpio config failed (err=0x%x)", (unsigned)err);
+        ESP_LOGE(TAG, "init: gpio config failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
     }
 
     return err;

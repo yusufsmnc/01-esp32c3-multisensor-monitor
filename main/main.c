@@ -1,6 +1,9 @@
 /**
  * @file main.c
- * @brief Level 1 / Step 2: boot banner, heartbeat log + LED blink, debounced button.
+ * @brief Level 1 / Step 3: boot banner, heartbeat log + LED blink, debounced button.
+ *
+ * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
+ * "event: detail key=value ... (err=NAME/0xHEX)".
  *
  * Verifies the toolchain, flashing over USB-Serial/JTAG and the log console.
  * The reset reason is printed at boot so that an unexpected reset loop can be
@@ -79,28 +82,28 @@ static void log_boot_info(void)
 {
     const esp_app_desc_t *app = esp_app_get_description();
     // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-    ESP_LOGI(TAG, "[app] boot: fw=%s idf=%s built=%s %s", app->version, app->idf_ver, app->date, app->time);
+    ESP_LOGI(TAG, "boot: fw=%s idf=%s built=%s %s", app->version, app->idf_ver, app->date, app->time);
 
     esp_chip_info_t chip;
     esp_chip_info(&chip);
     // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-    ESP_LOGI(TAG, "[app] chip: model=%d rev=v%u.%u cores=%u", (int)chip.model, (unsigned)(chip.revision / 100U),
+    ESP_LOGI(TAG, "chip: model=%d rev=v%u.%u cores=%u", (int)chip.model, (unsigned)(chip.revision / 100U),
              (unsigned)(chip.revision % 100U), (unsigned)chip.cores);
 
     uint32_t flash_size = 0U;
     esp_err_t err = esp_flash_get_size(NULL, &flash_size);
     if (err == ESP_OK) {
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGI(TAG, "[app] flash: size=%" PRIu32 " bytes", flash_size);
+        ESP_LOGI(TAG, "flash: size_bytes=%" PRIu32, flash_size);
     } else {
         /* Not fatal: the heartbeat still proves the system is running. */
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGW(TAG, "[app] flash: size read failed (err=0x%x)", (unsigned)err);
+        ESP_LOGW(TAG, "flash: size read failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
     }
 
     esp_reset_reason_t reason = esp_reset_reason();
     // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-    ESP_LOGI(TAG, "[app] reset: reason=%s (%d)", reset_reason_to_str(reason), (int)reason);
+    ESP_LOGI(TAG, "reset: reason=%s code=%d", reset_reason_to_str(reason), (int)reason);
 }
 
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
@@ -130,11 +133,11 @@ void app_main(void)
             presses++;
             press_start_us = esp_timer_get_time();
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "[app] button: pressed (presses=%" PRIu32 ")", presses);
+            ESP_LOGI(TAG, "button: pressed presses=%" PRIu32, presses);
         } else if (evt == APP_BUTTON_EVT_RELEASED) {
             const int64_t held_ms = (esp_timer_get_time() - press_start_us) / 1000;
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "[app] button: released (held_ms=%" PRId64 ")", held_ms);
+            ESP_LOGI(TAG, "button: released held_ms=%" PRId64, held_ms);
         } else {
             /* APP_BUTTON_EVT_NONE: nothing to do. */
         }
@@ -148,13 +151,13 @@ void app_main(void)
                 const esp_err_t err = app_led_set(led_on);
                 if (err != ESP_OK) {
                     // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-                    ESP_LOGW(TAG, "[app] led: set failed (err=0x%x)", (unsigned)err);
+                    ESP_LOGW(TAG, "led: set failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
                 }
             }
 
             const int64_t uptime_ms = esp_timer_get_time() / 1000;
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s", count, uptime_ms,
+            ESP_LOGI(TAG, "alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s", count, uptime_ms,
                      led_ok ? (led_on ? "on" : "off") : "n/a");
             count++;
         }
