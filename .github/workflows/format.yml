@@ -1,0 +1,57 @@
+# Formatting check of project sources with clang-format on every pull
+# request and every push to main.
+#
+# Why a pinned PyPI wheel: different clang-format releases can format the
+# same file differently, so local runs and CI must use the exact same
+# binary. `pip install clang-format==<ver>` gives that on Windows and
+# Linux alike. Only tracked C sources under main/ and components/ are
+# checked; vendor code is out of scope (docs/coding-standard.md).
+name: format
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: format-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLANG_FORMAT_VERSION: "18.1.8"
+
+jobs:
+  clang-format:
+    name: clang-format 18.1.8 (project sources)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install clang-format
+        # A venv is needed: Ubuntu 24.04's system Python rejects pip installs (PEP 668).
+        run: |
+          python3 -m venv "$RUNNER_TEMP/clang-format-venv"
+          "$RUNNER_TEMP/clang-format-venv/bin/pip" install --quiet "clang-format==${CLANG_FORMAT_VERSION}"
+          echo "$RUNNER_TEMP/clang-format-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Show clang-format version
+        run: clang-format --version
+
+      - name: Check formatting
+        # git pathspec '*' also matches '/', so nested component files are included.
+        run: |
+          mapfile -t files < <(git ls-files -- 'main/*.c' 'main/*.h' 'components/*.c' 'components/*.h')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no project sources found" >&2
+            exit 1
+          fi
+          printf 'check: %s\n' "${files[@]}"
+          clang-format --dry-run --Werror "${files[@]}"
+          echo "clang-format: all project sources are formatted."
