@@ -28,40 +28,40 @@ static const char *reset_reason_to_str(esp_reset_reason_t reason)
     const char *str;
 
     switch (reason) {
-    case ESP_RST_POWERON:
-        str = "POWERON";
-        break;
-    case ESP_RST_EXT:
-        str = "EXT";
-        break;
-    case ESP_RST_SW:
-        str = "SW";
-        break;
-    case ESP_RST_PANIC:
-        str = "PANIC";
-        break;
-    case ESP_RST_INT_WDT:
-        str = "INT_WDT";
-        break;
-    case ESP_RST_TASK_WDT:
-        str = "TASK_WDT";
-        break;
-    case ESP_RST_WDT:
-        str = "WDT";
-        break;
-    case ESP_RST_DEEPSLEEP:
-        str = "DEEPSLEEP";
-        break;
-    case ESP_RST_BROWNOUT:
-        str = "BROWNOUT";
-        break;
-    case ESP_RST_USB:
-        str = "USB";
-        break;
-    default:
-        /* Any other value is reported numerically by the caller. */
-        str = "OTHER";
-        break;
+        case ESP_RST_POWERON:
+            str = "POWERON";
+            break;
+        case ESP_RST_EXT:
+            str = "EXT";
+            break;
+        case ESP_RST_SW:
+            str = "SW";
+            break;
+        case ESP_RST_PANIC:
+            str = "PANIC";
+            break;
+        case ESP_RST_INT_WDT:
+            str = "INT_WDT";
+            break;
+        case ESP_RST_TASK_WDT:
+            str = "TASK_WDT";
+            break;
+        case ESP_RST_WDT:
+            str = "WDT";
+            break;
+        case ESP_RST_DEEPSLEEP:
+            str = "DEEPSLEEP";
+            break;
+        case ESP_RST_BROWNOUT:
+            str = "BROWNOUT";
+            break;
+        case ESP_RST_USB:
+            str = "USB";
+            break;
+        default:
+            /* Any other value is reported numerically by the caller. */
+            str = "OTHER";
+            break;
     }
 
     return str;
@@ -70,14 +70,12 @@ static const char *reset_reason_to_str(esp_reset_reason_t reason)
 static void log_boot_info(void)
 {
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "[app] boot: fw=%s idf=%s built=%s %s", app->version, app->idf_ver, app->date,
-             app->time);
+    ESP_LOGI(TAG, "[app] boot: fw=%s idf=%s built=%s %s", app->version, app->idf_ver, app->date, app->time);
 
     esp_chip_info_t chip;
     esp_chip_info(&chip);
-    ESP_LOGI(TAG, "[app] chip: model=%d rev=v%u.%u cores=%u", (int)chip.model,
-             (unsigned)(chip.revision / 100U), (unsigned)(chip.revision % 100U),
-             (unsigned)chip.cores);
+    ESP_LOGI(TAG, "[app] chip: model=%d rev=v%u.%u cores=%u", (int)chip.model, (unsigned)(chip.revision / 100U),
+             (unsigned)(chip.revision % 100U), (unsigned)chip.cores);
 
     uint32_t flash_size = 0U;
     esp_err_t err = esp_flash_get_size(NULL, &flash_size);

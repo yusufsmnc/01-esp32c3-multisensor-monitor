@@ -5,4 +5,6 @@ idf_component_register(
 )
 
 # Stricter warnings for project code only (ESP-IDF already enables -Wall).
-target_compile_options(${COMPONENT_LIB} PRIVATE -Wextra -Wshadow)
+# -Wdouble-promotion: the ESP32-C3 has no FPU, so an implicit float->double
+# promotion silently pulls in slow software double arithmetic.
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wextra -Wshadow -Wdouble-promotion)

@@ -120,12 +120,21 @@ is a documented reason not to.
 
 ## 10. Enforcement
 
-| Check | Tool / method | When |
-|---|---|---|
-| Compiler warnings | `-Wall -Wextra` (plus `-Wconversion` where practical); zero new warnings | Every build |
-| Formatting | `clang-format --dry-run --Werror` on changed files | Before commit / CI |
-| Static analysis | Cppcheck with `--addon=misra` on project code | Before PR / CI |
-| Unit tests | Unity/Ceedling (host) for hardware-independent logic | Before PR / CI |
-| Review | PR self-review checklist (`.github/pull_request_template.md`) | Every PR |
+| Check | Tool / method | When | Status |
+|---|---|---|---|
+| Compiler warnings | `-Wall` (ESP-IDF) + `-Wextra -Wshadow -Wdouble-promotion` on project code; any warning in `main/`/`components/` fails CI (`-Wconversion` planned) | Every build | Enforced in CI (`build.yml`) |
+| Formatting | clang-format **18.1.8** `--dry-run --Werror` on all project sources | Before commit / CI | Enforced in CI (`format.yml`) |
+| Static analysis | Cppcheck (warning, style, performance, portability) on project code | Before PR / CI | Enforced in CI (`static-analysis.yml`) |
+| MISRA C:2012 subset | Cppcheck `--addon=misra` on project code | Before PR / CI | Planned |
+| Unit tests | Unity (host) for hardware-independent logic | Before PR / CI | Planned (first: BMP280 compensation) |
+| Review | PR self-review checklist (`.github/pull_request_template.md`) | Every PR | In use |
+
+Local formatting uses the same pinned version as CI:
+
+```sh
+python -m pip install --user clang-format==18.1.8
+clang-format -i main/*.c main/*.h            # fix
+clang-format --dry-run --Werror main/*.c main/*.h   # check only
+```
 
 Findings that are intentionally not fixed are recorded in [`deviations.md`](deviations.md).
