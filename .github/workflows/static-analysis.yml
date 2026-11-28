@@ -81,15 +81,17 @@ jobs:
 
       - name: Check MISRA addon is active
         # Canary: a file with a known violation (Rule 15.1, goto) must be
-        # reported. Without this, a missing or broken addon would look the
-        # same as "no findings" and the advisory step below would lie.
+        # reported. Without this, a missing or broken addon, or filtered
+        # output (addon findings have severity "style" and are hidden
+        # unless --enable=style is given), would look the same as
+        # "no findings" and the advisory step below would lie.
         run: |
           canary_dir="$(mktemp -d)"
           printf '%s\n' \
             'int canary(void);' \
             'int canary(void) { int x = 0; goto end; end: return x; }' \
             > "${canary_dir}/canary.c"
-          out="$(cppcheck --addon=misra --quiet --template='{id}' \
+          out="$(cppcheck --addon=misra --enable=style --quiet --template='{id}' \
             "${canary_dir}/canary.c" 2>&1)"
           echo "${out}"
           grep -q 'misra-c2012-15.1' <<< "${out}" \
@@ -107,6 +109,7 @@ jobs:
           cppcheck \
             --project=build/compile_commands_project.json \
             --addon=misra \
+            --enable=style \
             --inline-suppr \
             --suppress=missingIncludeSystem \
             --suppress="*:${ESP_ROOT}/*" \
