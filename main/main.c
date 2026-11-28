@@ -1,12 +1,13 @@
 /**
  * @file main.c
- * @brief Level 1 / Step 1: boot banner + periodic heartbeat log.
+ * @brief Level 1 / Step 2: boot banner, heartbeat log + LED blink, debounced button.
  *
  * Verifies the toolchain, flashing over USB-Serial/JTAG and the log console.
  * The reset reason is printed at boot so that an unexpected reset loop can be
  * diagnosed from the log alone.
  */
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_app_desc.h"
@@ -19,9 +20,16 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "app_button.h"
 #include "app_config.h"
+#include "app_led.h"
 
 static const char *TAG = "app";
+
+/* The heartbeat runs every HEARTBEAT_LOOPS iterations of the 10 ms main loop. */
+_Static_assert((APP_HEARTBEAT_PERIOD_MS % APP_LOOP_PERIOD_MS) == 0U,
+               "heartbeat period must be a multiple of the loop period");
+#define HEARTBEAT_LOOPS (APP_HEARTBEAT_PERIOD_MS / APP_LOOP_PERIOD_MS)
 
 static const char *reset_reason_to_str(esp_reset_reason_t reason)
 {
@@ -100,16 +108,57 @@ void app_main(void)
 {
     log_boot_info();
 
-    /* vTaskDelayUntil keeps a fixed period independent of log execution time. */
-    const TickType_t period_ticks = pdMS_TO_TICKS(APP_HEARTBEAT_PERIOD_MS);
+    /* LED and button are not essential: if one fails, keep running (the log
+     * heartbeat still proves liveness) instead of aborting with ESP_ERROR_CHECK.
+     * A failed button simply never reports events (app_button_poll). */
+    const bool led_ok = (app_led_init() == ESP_OK);
+    (void)app_button_init(); /* Result already logged by the module. */
+    bool led_on = false;
+
+    /* vTaskDelayUntil keeps a fixed period independent of the loop's execution time. */
+    const TickType_t loop_ticks = pdMS_TO_TICKS(APP_LOOP_PERIOD_MS);
     TickType_t last_wake = xTaskGetTickCount();
-    uint32_t count = 0U;
+    uint32_t loops = 0U;        /* Loops since the last heartbeat. */
+    uint32_t count = 0U;        /* Heartbeat counter. */
+    uint32_t presses = 0U;      /* Debounced presses since boot. */
+    int64_t press_start_us = 0; /* Time of the last press, for the hold duration. */
 
     for (;;) {
-        const int64_t uptime_ms = esp_timer_get_time() / 1000;
-        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64, count, uptime_ms);
-        count++;
-        vTaskDelayUntil(&last_wake, period_ticks);
+        /* 1) Button: sampled every loop (debounce needs a fixed sample period). */
+        const app_button_event_t evt = app_button_poll();
+        if (evt == APP_BUTTON_EVT_PRESSED) {
+            presses++;
+            press_start_us = esp_timer_get_time();
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGI(TAG, "[app] button: pressed (presses=%" PRIu32 ")", presses);
+        } else if (evt == APP_BUTTON_EVT_RELEASED) {
+            const int64_t held_ms = (esp_timer_get_time() - press_start_us) / 1000;
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGI(TAG, "[app] button: released (held_ms=%" PRId64 ")", held_ms);
+        } else {
+            /* APP_BUTTON_EVT_NONE: nothing to do. */
+        }
+
+        /* 2) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED and log. */
+        loops++;
+        if (loops >= HEARTBEAT_LOOPS) {
+            loops = 0U;
+            if (led_ok) {
+                led_on = !led_on;
+                const esp_err_t err = app_led_set(led_on);
+                if (err != ESP_OK) {
+                    // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+                    ESP_LOGW(TAG, "[app] led: set failed (err=0x%x)", (unsigned)err);
+                }
+            }
+
+            const int64_t uptime_ms = esp_timer_get_time() / 1000;
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s", count, uptime_ms,
+                     led_ok ? (led_on ? "on" : "off") : "n/a");
+            count++;
+        }
+
+        vTaskDelayUntil(&last_wake, loop_ticks);
     }
 }
