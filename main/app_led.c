@@ -11,12 +11,13 @@
 
 #include "app_config.h"
 
-static const char *TAG = "led";
-
 static bool s_initialized = false;
 
 esp_err_t app_led_init(void)
 {
+    /* Block scope: only this function logs (MISRA Rule 8.9). */
+    static const char *const TAG = "led";
+
     /* Latch the "off" level before the output driver is enabled: the output
      * register resets to 0, which would flash an active-low LED at boot. */
     esp_err_t err = gpio_set_level(APP_LED_GPIO, APP_LED_INACTIVE_LEVEL);
