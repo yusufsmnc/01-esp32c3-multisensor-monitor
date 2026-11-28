@@ -1,12 +1,13 @@
 /**
  * @file main.c
- * @brief Level 1 / Step 1: boot banner + periodic heartbeat log.
+ * @brief Level 1 / Step 2: boot banner, periodic heartbeat log and LED blink.
  *
  * Verifies the toolchain, flashing over USB-Serial/JTAG and the log console.
  * The reset reason is printed at boot so that an unexpected reset loop can be
  * diagnosed from the log alone.
  */
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_app_desc.h"
@@ -20,6 +21,7 @@
 #include "freertos/task.h"
 
 #include "app_config.h"
+#include "app_led.h"
 
 static const char *TAG = "app";
 
@@ -100,15 +102,30 @@ void app_main(void)
 {
     log_boot_info();
 
+    /* The LED is only a visual heartbeat: if it fails, keep running (the log
+     * heartbeat still proves liveness) instead of aborting with ESP_ERROR_CHECK. */
+    const bool led_ok = (app_led_init() == ESP_OK);
+    bool led_on = false;
+
     /* vTaskDelayUntil keeps a fixed period independent of log execution time. */
     const TickType_t period_ticks = pdMS_TO_TICKS(APP_HEARTBEAT_PERIOD_MS);
     TickType_t last_wake = xTaskGetTickCount();
     uint32_t count = 0U;
 
     for (;;) {
+        if (led_ok) {
+            led_on = !led_on;
+            const esp_err_t err = app_led_set(led_on);
+            if (err != ESP_OK) {
+                // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+                ESP_LOGW(TAG, "[app] led: set failed (err=0x%x)", (unsigned)err);
+            }
+        }
+
         const int64_t uptime_ms = esp_timer_get_time() / 1000;
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64, count, uptime_ms);
+        ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s", count, uptime_ms,
+                 led_ok ? (led_on ? "on" : "off") : "n/a");
         count++;
         vTaskDelayUntil(&last_wake, period_ticks);
     }
