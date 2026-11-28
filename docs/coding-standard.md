@@ -111,8 +111,8 @@ is a documented reason not to.
 - Types: `snake_case_t` — e.g. `bme280_config_t`, `sys_state_t`.
 - Constants and macros: `UPPER_SNAKE_CASE` — e.g. `I2C_TIMEOUT_MS`.
 - File-local (`static`) variables: `s_` prefix — e.g. `s_state`.
-- Logging: `ESP_LOGx` (or a project log wrapper) with `static const char *TAG = "module";`.
-  Message format: `event: detail (err=0x%x)`.
+- Logging: `ESP_LOGx` with one `static const char *const TAG = "module";` per module.
+  Message format: `event: detail key=value (err=NAME/0xHEX)` — full rules in [logging.md](logging.md).
 - Comments explain **why**, not what. Every public function has a brief header comment: purpose,
   parameters, return values, side effects.
 

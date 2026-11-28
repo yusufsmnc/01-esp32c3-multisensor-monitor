@@ -44,12 +44,12 @@ esp_err_t app_button_init(void)
         s_diff_count = 0U;
         s_initialized = true;
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGI(TAG, "[button] init: gpio=%d active_level=%d debounce_ms=%u pressed=%d", (int)APP_BUTTON_GPIO,
+        ESP_LOGI(TAG, "init: gpio=%d active_level=%d debounce_ms=%u pressed=%d", (int)APP_BUTTON_GPIO,
                  APP_BUTTON_ACTIVE_LEVEL, (unsigned)(APP_BUTTON_DEBOUNCE_SAMPLES * APP_LOOP_PERIOD_MS),
                  s_stable_pressed ? 1 : 0);
     } else {
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGE(TAG, "[button] init: gpio config failed (err=0x%x)", (unsigned)err);
+        ESP_LOGE(TAG, "init: gpio config failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
     }
 
     return err;
