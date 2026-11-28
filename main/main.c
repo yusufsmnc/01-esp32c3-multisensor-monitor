@@ -70,28 +70,28 @@ static const char *reset_reason_to_str(esp_reset_reason_t reason)
 static void log_boot_info(void)
 {
     const esp_app_desc_t *app = esp_app_get_description();
-    // cppcheck-suppress misra-c2012-10.1 ; Deviation DEV-002: ESP-IDF log macro internals
+    // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
     ESP_LOGI(TAG, "[app] boot: fw=%s idf=%s built=%s %s", app->version, app->idf_ver, app->date, app->time);
 
     esp_chip_info_t chip;
     esp_chip_info(&chip);
-    // cppcheck-suppress misra-c2012-10.1 ; Deviation DEV-002: ESP-IDF log macro internals
+    // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
     ESP_LOGI(TAG, "[app] chip: model=%d rev=v%u.%u cores=%u", (int)chip.model, (unsigned)(chip.revision / 100U),
              (unsigned)(chip.revision % 100U), (unsigned)chip.cores);
 
     uint32_t flash_size = 0U;
     esp_err_t err = esp_flash_get_size(NULL, &flash_size);
     if (err == ESP_OK) {
-        // cppcheck-suppress misra-c2012-10.1 ; Deviation DEV-002: ESP-IDF log macro internals
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG, "[app] flash: size=%" PRIu32 " bytes", flash_size);
     } else {
         /* Not fatal: the heartbeat still proves the system is running. */
-        // cppcheck-suppress misra-c2012-10.1 ; Deviation DEV-002: ESP-IDF log macro internals
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGW(TAG, "[app] flash: size read failed (err=0x%x)", (unsigned)err);
     }
 
     esp_reset_reason_t reason = esp_reset_reason();
-    // cppcheck-suppress misra-c2012-10.1 ; Deviation DEV-002: ESP-IDF log macro internals
+    // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
     ESP_LOGI(TAG, "[app] reset: reason=%s (%d)", reset_reason_to_str(reason), (int)reason);
 }
 
@@ -107,7 +107,7 @@ void app_main(void)
 
     for (;;) {
         const int64_t uptime_ms = esp_timer_get_time() / 1000;
-        // cppcheck-suppress misra-c2012-10.1 ; Deviation DEV-002: ESP-IDF log macro internals
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64, count, uptime_ms);
         count++;
         vTaskDelayUntil(&last_wake, period_ticks);
