@@ -109,6 +109,8 @@ void app_main(void)
         const int64_t uptime_ms = esp_timer_get_time() / 1000;
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG, "[app] alive: count=%" PRIu32 " uptime_ms=%" PRId64, count, uptime_ms);
+        if (count) { /* MISRA gate test (Rule 14.4), reverted */
+        }
         count++;
         vTaskDelayUntil(&last_wake, period_ticks);
     }
