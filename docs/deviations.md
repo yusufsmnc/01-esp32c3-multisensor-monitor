@@ -21,7 +21,8 @@ out of scope.
 
 | ID | Rule | Location | Reason | Mitigation | Status | Date |
 |---|---|---|---|---|---|---|
-| DEV-001 | — | — | — | — | — | — |
+| DEV-001 | MISRA Rule 8.4 | `main/main.c`: `app_main()` | `app_main` is the application entry point required by ESP-IDF: the framework startup code calls it by name and declares it in no public header, so no prior declaration is visible. A local prototype would only silence the rule (and conflict with Rule 8.5). | Signature `void app_main(void)` is fixed by ESP-IDF; no project code calls it. Suppressed on that line only. | Accepted | 2026-11-28 |
+| DEV-002 | T3, T4 / MISRA Rules 10.1, 10.4 | Every `ESP_LOGx` call in project code | Reported at the call site but caused inside the ESP-IDF v6.1.1 log macros: `ESP_LOG_GET_LEVEL(config)` = `(config) & ESP_LOG_LEVEL_MASK` with a signed mask `(1 << ESP_LOG_LEVEL_LEN) - 1` (`esp_log_level.h`), `LOG_LOCAL_LEVEL >= ESP_LOG_GET_LEVEL(...)` (enum vs. signed operands, Rule 10.4) and `(configs) \| ESP_LOG_CONFIGS_DEFAULT` (`esp_log.h`). Vendor code, cannot be changed in the project. | Suppressed per line (`// cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4]`), never project-wide, so both rules stay active for project expressions (drivers, bit masks). Re-check when ESP-IDF is upgraded. | Accepted | 2026-11-28 |
 
 <!--
 Example:

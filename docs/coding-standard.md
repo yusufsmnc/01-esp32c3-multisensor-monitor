@@ -125,7 +125,7 @@ is a documented reason not to.
 | Compiler warnings | `-Wall` (ESP-IDF) + `-Wextra -Wshadow -Wdouble-promotion` on project code; any warning in `main/`/`components/` fails CI (`-Wconversion` planned) | Every build | Enforced in CI (`build.yml`) |
 | Formatting | clang-format **18.1.8** `--dry-run --Werror` on all project sources | Before commit / CI | Enforced in CI (`format.yml`) |
 | Static analysis | Cppcheck (warning, style, performance, portability) on project code | Before PR / CI | Enforced in CI (`static-analysis.yml`) |
-| MISRA C:2012 subset | Cppcheck `--addon=misra` on project code | Before PR / CI | Planned |
+| MISRA C:2012 subset | Cppcheck 2.13 `--addon=misra` on project code (canary file proves the addon runs) | Before PR / CI | Enforced in CI (`static-analysis.yml`); intentional violations in `deviations.md` |
 | Unit tests | Unity (host) for hardware-independent logic | Before PR / CI | Planned (first: BMP280 compensation) |
 | Review | PR self-review checklist (`.github/pull_request_template.md`) | Every PR | In use |
 
