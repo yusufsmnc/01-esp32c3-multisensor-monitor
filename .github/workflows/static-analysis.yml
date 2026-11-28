@@ -97,15 +97,14 @@ jobs:
           grep -q 'misra-c2012-15.1' <<< "${out}" \
             || { echo "::error::MISRA addon did not report the canary violation"; exit 1; }
 
-      - name: Run Cppcheck MISRA C:2012 addon (advisory)
-        # Advisory phase: findings are listed in the log and the job summary
-        # but do not fail the job (no --error-exitcode). Once main/ is clean
-        # or every remaining finding is a documented deviation
-        # (docs/deviations.md), --error-exitcode=1 is added here.
+      - name: Run Cppcheck MISRA C:2012 addon
+        # Any finding fails the job. Intentional violations are suppressed
+        # on their line only and recorded in docs/deviations.md (DEV-NNN).
         # Rule texts are not bundled (MISRA document is copyrighted), so
         # findings show the rule number only.
         run: |
           ESP_ROOT="$(dirname "$IDF_PATH")"
+          status=0
           cppcheck \
             --project=build/compile_commands_project.json \
             --addon=misra \
@@ -114,11 +113,12 @@ jobs:
             --suppress=missingIncludeSystem \
             --suppress="*:${ESP_ROOT}/*" \
             --template='{file}:{line}:{column}: {id}: {message}' \
-            --quiet 2> misra.txt
+            --error-exitcode=1 \
+            --quiet 2> misra.txt || status=$?
           cat misra.txt
           count="$(grep -c 'misra-c2012-' misra.txt || true)"
           {
-            echo "### MISRA C:2012 subset (Cppcheck addon, advisory)"
+            echo "### MISRA C:2012 subset (Cppcheck addon)"
             echo ""
             echo "Findings in project sources: **${count}**"
             if [ "${count}" != "0" ]; then
@@ -129,3 +129,5 @@ jobs:
                 | awk '{print "| " $2 " | " $1 " |"}'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          # Summary is written first so it is also visible when the step fails.
+          exit "${status}"
