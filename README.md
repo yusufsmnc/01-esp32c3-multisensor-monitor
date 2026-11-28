@@ -1,0 +1,157 @@
+# ESP32-C3 Multi-Sensor Monitor
+
+[![Build](https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/actions/workflows/build.yml/badge.svg)](https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/actions/workflows/build.yml)
+[![Static analysis](https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/actions/workflows/static-analysis.yml/badge.svg)](https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/actions/workflows/static-analysis.yml)
+[![Format](https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/actions/workflows/format.yml/badge.svg)](https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/actions/workflows/format.yml)
+
+Level 1 of an embedded portfolio: an ESP32-C3 firmware that reads environmental and motion sensors
+over I²C, shows selected values on a character LCD, and handles sensor loss through an explicit
+system mode state machine. Written with ESP-IDF (no Arduino layer), checked in CI with warnings as
+errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
+
+> **Status: work in progress (Step 3 of 10).** This README lists only what is implemented and
+> tested. Planned items are marked as such.
+
+## Goal
+
+- Read temperature/pressure (BMP280) and acceleration/angular rate (MPU6050) over I²C.
+- Display selected values on a 16x2 HD44780 LCD.
+- Detect a disconnected sensor, keep running in a degraded mode, and recover
+  (INIT / OPERATIONAL / DEGRADED / FAULT).
+- Measure and report RAM/flash usage, loop timing and error rates.
+
+## Progress
+
+| Step | Content | Status |
+|---|---|---|
+| 0–1 | Toolchain check, boot banner, 1 s heartbeat over USB-Serial/JTAG | Done, tested on board |
+| 2 | On-board LED + BOOT button with debounce | Done, tested on board |
+| 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
+| 4 | I²C bus scan | Planned |
+| 5 | BMP280 driver | Planned |
+| 6 | MPU6050 driver | Planned |
+| 7 | LCD (HD44780, 4-bit parallel) | Planned |
+| 8 | Sensor-loss handling + system mode state machine | Planned |
+| 9 | Driver / app / config separation | Planned |
+| 10 | RAM / flash / timing measurements | Planned |
+
+## Hardware
+
+| Part | Notes | Status |
+|---|---|---|
+| ESP32-C3 SuperMini (ESP32-C3FN4, rev v0.4, 4 MB flash) | Console on internal USB-Serial/JTAG | In use |
+| BMP280 module | Temperature + pressure (no humidity) | Not connected yet |
+| MPU6050 module (GY-521) | 3-axis accelerometer + gyroscope | Not connected yet |
+| 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot | Not connected yet |
+
+### Pin assignment
+
+| Function | GPIO | Active level | Verified on board |
+|---|---|---|---|
+| Status LED (on-board, blue) | GPIO8 | LOW = on | Yes |
+| BOOT button (on-board) | GPIO9 | LOW = pressed | Yes |
+| I²C SDA / SCL | TBD (Step 4) | — | — |
+| LCD RS, E, D4–D7 | TBD (Step 7) | — | — |
+
+GPIO8/9 are strapping pins; why they are still safe to use here is explained in
+[docs/hardware.md](docs/hardware.md).
+
+## Architecture (current)
+
+```mermaid
+flowchart LR
+    main["main.c<br/>10 ms loop, 1 s heartbeat"] --> led["app_led<br/>GPIO8 output"]
+    main --> btn["app_button<br/>GPIO9 input, debounce"]
+    main --> log["ESP_LOGx<br/>USB-Serial/JTAG console"]
+    cfg["app_config.h<br/>pins, periods"] -.-> main
+    cfg -.-> led
+    cfg -.-> btn
+```
+
+A single task polls the button every 10 ms instead of using a GPIO interrupt: debounce needs a time
+base anyway, and polling keeps all logic in one task with no shared state
+([docs/hardware.md](docs/hardware.md#button-sampling-and-debounce)).
+
+## Toolchain
+
+- ESP-IDF **v6.1.1** (the same version is pinned in CI via the `espressif/idf:v6.1.1` container)
+- Target `esp32c3`, C as supported by ESP-IDF
+- clang-format 18.1.8, Cppcheck 2.13.0 + MISRA addon (CI)
+
+## Build, flash, monitor
+
+From an ESP-IDF v6.1.1 terminal:
+
+```sh
+idf.py build                # target esp32c3 comes from sdkconfig.defaults
+idf.py -p <PORT> flash
+idf.py -p <PORT> monitor    # exit: Ctrl+]
+```
+
+If flashing fails to connect: hold BOOT, press RESET, release BOOT, then flash. If the board stays
+in download mode afterwards (`boot:0x5 (DOWNLOAD...)`), press RESET once.
+
+`sdkconfig` is generated from [`sdkconfig.defaults`](sdkconfig.defaults) and is not committed. After
+changing `sdkconfig.defaults`, delete `sdkconfig` and rebuild.
+
+## Log output
+
+Format: `TAG: event: detail key=value (err=NAME/0xHEX)` — rules and the full list of log lines are
+in [docs/logging.md](docs/logging.md).
+
+```
+I (1234) led: init: gpio=8 active_level=0
+E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
+```
+
+(The second line is from a deliberate test build with an invalid LED pin; timestamps are illustrative.)
+
+## Tests and results
+
+| Test | Result |
+|---|---|
+| LED follows heartbeat log (`led=on` ↔ LED lit) | Pass (on board) |
+| 10 fast button presses → 10 press events, one `pressed`/`released` per press | Pass (on board) |
+| Long press reports hold time | Pass (`held_ms=1670`) |
+| Invalid LED GPIO (temporary test build) → error logged with name and code, system keeps running | Pass (on board) |
+| CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
+
+There are no automated unit tests yet; host-based tests start with the BMP280 compensation code
+(Step 5).
+
+## Measurements
+
+Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
+
+| Version | Flash code | Flash data | DRAM used | Image |
+|---|---|---|---|---|
+| Step 3 (`4fa4edb`) | 72 092 B | 33 524 B | 49 983 B of 321 296 B | 151 283 B |
+
+- Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
+  log timestamps. **Loop jitter and CPU load have not been measured yet.**
+- Button contact bounce time: not measured (no logic analyser yet).
+
+## Code quality
+
+- Compiler: ESP-IDF `-Wall` plus `-Wextra -Wshadow -Wdouble-promotion`; any warning in project code
+  fails CI.
+- Cppcheck on project sources, plus a subset of MISRA C:2012 checked with the Cppcheck addon.
+  This is not a MISRA compliance claim; deviations are listed in [docs/deviations.md](docs/deviations.md).
+- Coding rules: [docs/coding-standard.md](docs/coding-standard.md). Contribution and commit rules:
+  [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Known issues and limitations
+
+- The boot banner's build date (`built=`) is not updated on incremental builds. Root cause not
+  confirmed yet.
+- An overrun of the 10 ms loop period is not detected (the return value of `vTaskDelayUntil` is
+  ignored). Deadline-miss counting is planned for Level 2.
+- No sensors are connected yet.
+
+## Future work
+
+Steps 4–10 above. Next: I²C bus scan, then the BMP280 driver.
+
+## License
+
+[MIT](LICENSE)
