@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "app_led.c" "main.c"
+    SRCS "app_button.c" "app_led.c" "main.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES spi_flash esp_app_format esp_timer esp_driver_gpio
 )
