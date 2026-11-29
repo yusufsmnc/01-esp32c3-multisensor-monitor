@@ -6,6 +6,8 @@ This project follows a pragmatic subset of established safety-critical C guideli
   and MISRA C:2025. Rule texts here are paraphrased; consult the official MISRA document for exact wording.
 - **SEI CERT C Coding Standard**
 - **NASA/JPL "Power of 10"** rules for safety-critical code
+- **Barr Group Embedded C Coding Standard (Barr-C:2018)** — readability and naming rules that MISRA
+  does not cover. Adopted as a subset; the departures and their reasons are listed in §9.
 
 This is **not** a claim of formal MISRA compliance. It is a documented subset, enforced by compiler
 warnings, Cppcheck (with the MISRA addon) and code review. Any intentional violation is recorded in
@@ -54,6 +56,7 @@ is a documented reason not to.
 | C7 | Every non-empty `case` ends with `break` (no implicit fall-through). | Required | MISRA Rule 16.3 |
 | C8 | Conditions are essentially Boolean: `if (ptr != NULL)`, not `if (ptr)`. | Advisory | MISRA Rule 14.4 |
 | C9 | Functions fit on one screen (~60 lines); split otherwise. | Advisory | Power of 10 #4 |
+| C10 | Do not rely on operator precedence: parenthesize every expression that mixes operators of different precedence, e.g. `(a & MASK) == 0U`, `(x * 2U) + 1U`. | Advisory | MISRA Rule 12.1, Barr-C |
 
 ## 4. Functions and error handling
 
@@ -107,14 +110,25 @@ is a documented reason not to.
 ## 9. Naming and style
 
 - Formatting: `.clang-format` in the repository root. Run before every commit.
-- Files and functions: `module_action()` in `snake_case` — e.g. `bme280_read_temperature()`.
+- Files and functions: `module_action()` in `snake_case`; public functions start with the module name
+  — e.g. `bme280_read_temperature()` (Barr-C).
 - Types: `snake_case_t` — e.g. `bme280_config_t`, `sys_state_t`.
 - Constants and macros: `UPPER_SNAKE_CASE` — e.g. `I2C_TIMEOUT_MS`.
 - File-local (`static`) variables: `s_` prefix — e.g. `s_state`.
+- Global variables (external linkage): `g_` prefix — e.g. `g_fault_count` (Barr-C). Globals are avoided
+  (D4); the prefix makes every remaining use visible in review.
 - Logging: `ESP_LOGx` with one `static const char *const TAG = "module";` per module.
   Message format: `event: detail key=value (err=NAME/0xHEX)` — full rules in [logging.md](logging.md).
 - Comments explain **why**, not what. Every public function has a brief header comment: purpose,
   parameters, return values, side effects.
+
+**Departures from Barr-C:2018** (decision ADR-010, 2026-11-29):
+
+| Barr-C rule | Project choice | Reason |
+|---|---|---|
+| Lines at most 80 characters | 120 (`ColumnLimit` in `.clang-format`) | Log calls carry several `key=value` fields (logging.md); wrapping them at 80 splits one log event over many lines without making it clearer. Enforced by the clang-format CI check. |
+| `p_`/`pp_` (pointer), `b_` (bool), `h_` (handle) prefixes | Not used | The type is already in the declaration and shown by the editor; the prefixes would mix styles with ESP-IDF APIs and the `s_` convention. Re-evaluated for the STM32 levels (3+). |
+| No `s_` prefix defined | `s_` for file-local variables | ESP-IDF convention; marks state that lives for the whole program but is private to one file. |
 
 ---
 
