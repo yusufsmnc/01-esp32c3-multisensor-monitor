@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Coding standard adopts a Barr-C:2018 subset: operator-precedence rule C10, `g_` prefix for globals,
+  module-name prefix for public functions; departures (120-column limit, no `p_`/`b_` prefixes) documented
+  in `docs/coding-standard.md` §9.
+- `TAG` in `main.c` is now `const char *const`, as required by the naming rules (§9).
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

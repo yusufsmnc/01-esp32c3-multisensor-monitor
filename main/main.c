@@ -27,7 +27,7 @@
 #include "app_config.h"
 #include "app_led.h"
 
-static const char *TAG = "app";
+static const char *const TAG = "app";
 
 /* The heartbeat runs every HEARTBEAT_LOOPS iterations of the 10 ms main loop. */
 _Static_assert((APP_HEARTBEAT_PERIOD_MS % APP_LOOP_PERIOD_MS) == 0U,
