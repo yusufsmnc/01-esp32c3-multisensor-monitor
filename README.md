@@ -50,8 +50,8 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 |---|---|---|---|
 | Status LED (on-board, blue) | GPIO8 | LOW = on | Yes |
 | BOOT button (on-board) | GPIO9 | LOW = pressed | Yes |
-| I²C SDA / SCL | TBD (Step 4) | — | — |
-| LCD RS, E, D4–D7 | TBD (Step 7) | — | — |
+| I²C SDA / SCL | GPIO6 / GPIO7 | — | No (planned, Step 4) |
+| LCD RS, E, D4–D7 | GPIO10, GPIO5, GPIO4, GPIO3, GPIO1, GPIO0 | — | No (planned, Step 7) |
 
 GPIO8/9 are strapping pins; why they are still safe to use here is explained in
 [docs/hardware.md](docs/hardware.md).
