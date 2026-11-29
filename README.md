@@ -72,6 +72,12 @@ A single task polls the button every 10 ms instead of using a GPIO interrupt: de
 base anyway, and polling keeps all logic in one task with no shared state
 ([docs/hardware.md](docs/hardware.md#button-sampling-and-debounce)).
 
+Tasks (application only; ESP-IDF system tasks not listed):
+
+| Task | Period | Priority | Stack | Rationale |
+|---|---|---|---|---|
+| `main` (`app_main`) | 10 ms loop (`vTaskDelayUntil`), heartbeat every 1 s | 1 (`ESP_TASK_MAIN_PRIO`, IDF default) | 4096 B (`CONFIG_ESP_MAIN_TASK_STACK_SIZE` 3584 + 512 IDF extra) | Only application task; button debounce and heartbeat are cheap and need no real-time priority. Stack is the IDF default; minimum free stack is logged as `stack_free_min_bytes` in every heartbeat. |
+
 ## Toolchain
 
 - ESP-IDF **v6.1.1** (the same version is pinned in CI via the `espressif/idf:v6.1.1` container)
@@ -130,6 +136,8 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
 - Button contact bounce time: not measured (no logic analyser yet).
+- Main task stack: minimum free stack (`stack_free_min_bytes`, high-water mark) is logged from this
+  version on; **value not measured yet**.
 
 ## Code quality
 

@@ -67,6 +67,6 @@ A failure that persists must not flood the console (and the console must not slo
 | `app` | I | `reset: reason=<NAME> code=<n>` |
 | `app` | I | `button: pressed presses=<n>` / `button: released held_ms=<n>\|unknown` (`unknown`: held since boot, start not seen) |
 | `app` | W | `led: set failed (err=...)` |
-| `app` | I | `alive: count=<n> uptime_ms=<n> led=on\|off\|n/a` |
+| `app` | I | `alive: count=<n> uptime_ms=<n> led=on\|off\|n/a stack_free_min_bytes=<n>` |
 | `led` | I / E | `init: gpio=<n> active_level=<0\|1>` / `init: gpio config failed (err=...)` |
 | `button` | I / E | `init: gpio=<n> active_level=<0\|1> debounce_ms=<n> pressed=<0\|1>` / `init: gpio config failed (err=...)` |

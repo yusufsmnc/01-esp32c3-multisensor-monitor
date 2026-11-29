@@ -179,9 +179,12 @@ void app_main(void)
             }
 
             const int64_t uptime_ms = esp_timer_get_time() / 1000;
+            /* Minimum free stack of this task since boot, in bytes on ESP-IDF (StackType_t is uint8_t).
+             * Logged with the heartbeat so the stack size can be verified (coding standard M5). */
+            const uint32_t stack_free_min_bytes = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s", count, uptime_ms,
-                     led_ok ? (led_on ? "on" : "off") : "n/a");
+            ESP_LOGI(TAG, "alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s stack_free_min_bytes=%" PRIu32, count,
+                     uptime_ms, led_ok ? (led_on ? "on" : "off") : "n/a", stack_free_min_bytes);
             count++;
         }
 
