@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 - First independent review record, `docs/reviews/2026-11-29-barr-c-subset.md`, and ADR-010 in `docs/adr/`.
 - Heartbeat log reports the main task's minimum free stack (`stack_free_min_bytes`); task table with period,
@@ -54,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console on the internal USB-Serial/JTAG; 4 MB flash configuration (#13).
 - CI: ESP-IDF v6.1.1 build (warnings in project code fail the build) and Cppcheck (#14, #15).
 
-[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/releases/tag/v0.1.0
