@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - First independent review record, `docs/reviews/2026-11-29-barr-c-subset.md`, and ADR-010 in `docs/adr/`.
 - Heartbeat log reports the main task's minimum free stack (`stack_free_min_bytes`); task table with period,
   priority and stack size in the README.
+- I²C master bus (`app_i2c`, ESP-IDF `i2c_master` driver) with an address scan at boot: logs each device found,
+  stops at the first bus error (timeout) instead of probing a stuck bus, and never resets the board on failure.
+  Deviation DEV-003 records the driver's init-time heap allocation.
 - ADR-011: I²C (GPIO6/7) and LCD (GPIO10/5/4/3/1/0) pin assignment, 3V3 sensor supply, expected addresses
   0x68/0x76; I²C wiring table in `docs/hardware.md`.
 

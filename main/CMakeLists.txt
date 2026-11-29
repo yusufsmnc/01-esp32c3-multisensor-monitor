@@ -1,7 +1,7 @@
 idf_component_register(
-    SRCS "app_button.c" "app_led.c" "main.c"
+    SRCS "app_button.c" "app_i2c.c" "app_led.c" "main.c"
     INCLUDE_DIRS "."
-    PRIV_REQUIRES spi_flash esp_app_format esp_timer esp_driver_gpio
+    PRIV_REQUIRES spi_flash esp_app_format esp_timer esp_driver_gpio esp_driver_i2c
 )
 
 # Stricter warnings for project code only (ESP-IDF already enables -Wall).
