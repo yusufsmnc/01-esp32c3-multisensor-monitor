@@ -19,10 +19,45 @@ with how it was confirmed on the actual board.
 | Status LED (blue, on-board) | GPIO8 | 3.3 V → 5.1 kΩ → LED → GPIO8 (pin sinks current); 10 kΩ pull-up | LOW = on | Yes: LED on when log says `led=on` |
 | Button (BOOT, on-board) | GPIO9 | 10 kΩ pull-up to 3.3 V, button to GND; internal pull-up also enabled | LOW = pressed | Yes: 10 presses → 10 events |
 | Power LED (red) | — | VSYS → resistor → LED → GND | always on | Yes |
-| I²C (BMP280, MPU6050) | TBD (Step 4) | — | — | — |
-| LCD 4-bit parallel | TBD (Step 7) | — | — | — |
+| I²C SDA | GPIO6 | Module pull-ups to 3.3 V (values not verified) | — | No: not wired yet |
+| I²C SCL | GPIO7 | Module pull-ups to 3.3 V (values not verified) | — | No: not wired yet |
+| LCD RS / E | GPIO10 / GPIO5 | Direct, LCD RW tied to GND | — | No: wired in Step 7 |
+| LCD D4 / D5 / D6 / D7 | GPIO4 / GPIO3 / GPIO1 / GPIO0 | Direct | — | No: wired in Step 7 |
+| Spare | GPIO20, GPIO21, GPIO2 | GPIO21 = UART0 TX, GPIO2 = strapping pin | — | — |
 
-Configuration constants: [`main/app_config.h`](../main/app_config.h).
+Configuration constants: [`main/app_config.h`](../main/app_config.h). The reasons for this pin choice are in
+[ADR-011](adr/ADR-011-i2c-lcd-pin-assignment.md).
+
+## I²C wiring (Step 4)
+
+Both sensor modules are powered from 3V3, so their pull-up resistors cannot pull SDA/SCL above 3.3 V
+(ESP32-C3 pins are not 5 V tolerant).
+
+| Board pin | BMP280 module | MPU-6050 module (GY-521) |
+|---|---|---|
+| 3V3 | VCC | VCC |
+| GND | GND | GND |
+| GPIO6 (SDA) | SDA | SDA |
+| GPIO7 (SCL) | SCL | SCL |
+| 3V3 | CSB (I²C mode) | — |
+| GND | SDO (address 0x76) | AD0 (address 0x68) |
+| — | — | XDA, XCL, INT: not connected |
+
+Expected I²C addresses: **0x76** (BMP280) and **0x68** (MPU-6050).
+
+| Item | Status |
+|---|---|
+| BMP280 module pin labels (VCC/GND/SCL/SDA/CSB/SDO) | Not verified: check on the module before wiring |
+| BMP280 module regulator | Not verified: purple 6-pin modules are usually 3.3 V only |
+| MPU-6050 module pin labels (VCC/GND/SCL/SDA/XDA/XCL/AD0/INT) | Not verified: check on the module before wiring |
+| Pull-up resistor values on the modules | Not verified |
+| Addresses 0x76 and 0x68 | Not verified: confirmed by the Step 4 bus scan |
+
+## LCD wiring (Step 7, planned)
+
+16x2 1602A (HD44780), 4-bit parallel, RW → GND, contrast through a 10 kΩ potentiometer. The supply is assumed to
+be 5 V (**not verified**, checked in Step 7). Because RW is tied to GND, the LCD only receives data and never drives
+5 V onto an ESP32-C3 pin.
 
 ## Why strapping pins GPIO8/GPIO9 are used
 
@@ -34,7 +69,7 @@ anyway because the board's only user LED and button are hard-wired to them:
   the output, so the active-low LED does not flash at start-up.
 - Side effect (expected): holding BOOT while pressing RESET enters download mode.
 - The pinout image labels GPIO8/9 as SDA/SCL (Arduino default). They are taken by the LED and button
-  on this board, so I²C will use other pins.
+  on this board, so I²C uses GPIO6/7 instead (ADR-011).
 
 ## Button sampling and debounce
 
