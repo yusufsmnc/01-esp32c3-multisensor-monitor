@@ -106,6 +106,43 @@ static void log_boot_info(void)
     ESP_LOGI(TAG, "reset: reason=%s code=%d", reset_reason_to_str(reason), (int)reason);
 }
 
+/* Logs a debounced button event with the press count or the hold time. */
+static void handle_button_event(app_button_event_t evt)
+{
+    /* Kept across calls. Only the main task calls this function (no ISR), so no protection is needed. */
+    static uint32_t s_presses = 0U;      /* Debounced presses since boot. */
+    static int64_t s_press_start_us = 0; /* Time of the last PRESSED event. */
+    static bool s_press_timed = false;   /* True while s_press_start_us belongs to the current press. */
+
+    if (evt == APP_BUTTON_EVT_PRESSED) {
+        s_presses++;
+        s_press_start_us = esp_timer_get_time();
+        s_press_timed = true;
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGI(TAG, "button: pressed presses=%" PRIu32, s_presses);
+    } else if (evt == APP_BUTTON_EVT_RELEASED) {
+        if (s_press_timed) {
+            const int64_t held_ms = (esp_timer_get_time() - s_press_start_us) / 1000;
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGI(TAG, "button: released held_ms=%" PRId64, held_ms);
+        } else {
+            /* Held since boot: app_button_init() starts from the real pin state, so no PRESSED event was
+             * reported and the start of the press is unknown. */
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGI(TAG, "button: released held_ms=unknown");
+        }
+        s_press_timed = false;
+    } else {
+        /* APP_BUTTON_EVT_NONE: nothing to do. */
+    }
+}
+
+/**
+ * ESP-IDF entry point, called once by the startup code in the main task (priority 1, stack
+ * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED and button, then runs the
+ * 10 ms main loop forever: button sampling every loop, heartbeat (LED toggle + log) every 1 s.
+ * Never returns. Init failures of the LED or button are logged and the loop keeps running.
+ */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)
 {
@@ -121,26 +158,12 @@ void app_main(void)
     /* vTaskDelayUntil keeps a fixed period independent of the loop's execution time. */
     const TickType_t loop_ticks = pdMS_TO_TICKS(APP_LOOP_PERIOD_MS);
     TickType_t last_wake = xTaskGetTickCount();
-    uint32_t loops = 0U;        /* Loops since the last heartbeat. */
-    uint32_t count = 0U;        /* Heartbeat counter. */
-    uint32_t presses = 0U;      /* Debounced presses since boot. */
-    int64_t press_start_us = 0; /* Time of the last press, for the hold duration. */
+    uint32_t loops = 0U; /* Loops since the last heartbeat. */
+    uint32_t count = 0U; /* Heartbeat counter. */
 
     for (;;) {
         /* 1) Button: sampled every loop (debounce needs a fixed sample period). */
-        const app_button_event_t evt = app_button_poll();
-        if (evt == APP_BUTTON_EVT_PRESSED) {
-            presses++;
-            press_start_us = esp_timer_get_time();
-            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "button: pressed presses=%" PRIu32, presses);
-        } else if (evt == APP_BUTTON_EVT_RELEASED) {
-            const int64_t held_ms = (esp_timer_get_time() - press_start_us) / 1000;
-            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "button: released held_ms=%" PRId64, held_ms);
-        } else {
-            /* APP_BUTTON_EVT_NONE: nothing to do. */
-        }
+        handle_button_event(app_button_poll());
 
         /* 2) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED and log. */
         loops++;
