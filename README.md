@@ -72,6 +72,12 @@ A single task polls the button every 10 ms instead of using a GPIO interrupt: de
 base anyway, and polling keeps all logic in one task with no shared state
 ([docs/hardware.md](docs/hardware.md#button-sampling-and-debounce)).
 
+Tasks (application only; ESP-IDF system tasks not listed):
+
+| Task | Period | Priority | Stack | Rationale |
+|---|---|---|---|---|
+| `main` (`app_main`) | 10 ms loop (`vTaskDelayUntil`), heartbeat every 1 s | 1 (`ESP_TASK_MAIN_PRIO`, IDF default) | 4096 B (`CONFIG_ESP_MAIN_TASK_STACK_SIZE` 3584 + 512 IDF extra) | Only application task; button debounce and heartbeat are cheap and need no real-time priority. Stack is the IDF default; minimum free stack is logged as `stack_free_min_bytes` in every heartbeat. |
+
 ## Toolchain
 
 - ESP-IDF **v6.1.1** (the same version is pinned in CI via the `espressif/idf:v6.1.1` container)
@@ -113,6 +119,7 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | LED follows heartbeat log (`led=on` ↔ LED lit) | Pass (on board) |
 | 10 fast button presses → 10 press events, one `pressed`/`released` per press | Pass (on board) |
 | Long press reports hold time | Pass (`held_ms=1670`) |
+| Button held through reset, released after boot → `held_ms=unknown`; next press reports its real hold time | Pass (on board, `held_ms=160`) |
 | Invalid LED GPIO (temporary test build) → error logged with name and code, system keeps running | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
@@ -130,6 +137,8 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
 - Button contact bounce time: not measured (no logic analyser yet).
+- Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
+  events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
 
 ## Code quality
 

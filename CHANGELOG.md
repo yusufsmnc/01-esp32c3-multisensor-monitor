@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - First independent review record, `docs/reviews/2026-11-29-barr-c-subset.md`, and ADR-010 in `docs/adr/`.
+- Heartbeat log reports the main task's minimum free stack (`stack_free_min_bytes`); task table with period,
+  priority and stack size in the README.
 
 ### Changed
 - Coding standard adopts a Barr-C:2018 subset: operator-precedence rule C10, `g_` prefix for globals,
@@ -20,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `TAG` in `main.c` is now `static const char *const`, as `docs/logging.md` (L1) and the naming rules
   already required (#22).
+- A button held at boot no longer logs the time since boot as its hold time on release; the line says
+  `held_ms=unknown` instead.
 
 ## [0.2.0] - 2026-11-28
 
