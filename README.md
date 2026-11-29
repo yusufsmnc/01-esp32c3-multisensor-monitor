@@ -119,6 +119,7 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | LED follows heartbeat log (`led=on` ↔ LED lit) | Pass (on board) |
 | 10 fast button presses → 10 press events, one `pressed`/`released` per press | Pass (on board) |
 | Long press reports hold time | Pass (`held_ms=1670`) |
+| Button held through reset, released after boot → `held_ms=unknown`; next press reports its real hold time | Pass (on board, `held_ms=160`) |
 | Invalid LED GPIO (temporary test build) → error logged with name and code, system keeps running | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
@@ -136,8 +137,8 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
 - Button contact bounce time: not measured (no logic analyser yet).
-- Main task stack: minimum free stack (`stack_free_min_bytes`, high-water mark) is logged from this
-  version on; **value not measured yet**.
+- Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
+  events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
 
 ## Code quality
 
