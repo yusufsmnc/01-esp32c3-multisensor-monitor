@@ -110,11 +110,12 @@ static void log_boot_info(void)
 static void handle_button_event(app_button_event_t evt)
 {
     /* Kept across calls. Only the main task calls this function (no ISR), so no protection is needed. */
-    static uint32_t s_presses = 0U;      /* Debounced presses since boot. */
     static int64_t s_press_start_us = 0; /* Time of the last PRESSED event. */
     static bool s_press_timed = false;   /* True while s_press_start_us belongs to the current press. */
 
     if (evt == APP_BUTTON_EVT_PRESSED) {
+        /* Static, so the count survives across calls; declared here because only this branch uses it. */
+        static uint32_t s_presses = 0U; /* Debounced presses since boot. */
         s_presses++;
         s_press_start_us = esp_timer_get_time();
         s_press_timed = true;
