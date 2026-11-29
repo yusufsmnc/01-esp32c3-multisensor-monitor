@@ -116,7 +116,8 @@ is a documented reason not to.
   ESP-IDF startup code (see also DEV-001 in `deviations.md`).
 - Types: `snake_case_t` — e.g. `bme280_config_t`, `sys_state_t`.
 - Constants and macros: `UPPER_SNAKE_CASE` — e.g. `I2C_TIMEOUT_MS`.
-- File-local (`static`) modifiable variables at file scope: `s_` prefix — e.g. `s_state`.
+- Modifiable variables with static storage duration (file-scope `static`, or `static` inside a function):
+  `s_` prefix — e.g. `s_state`.
 - `const` objects (not macros) are named like other variables, in `snake_case` without `s_`, because they
   hold no state — e.g. `loop_ticks`, `cfg`. Exception: the log tag is always `TAG` (ESP-IDF convention,
   see Logging below).
