@@ -43,4 +43,20 @@
  */
 #define APP_BUTTON_DEBOUNCE_SAMPLES (3U)
 
+/*
+ * I2C bus for the BMP280 and MPU-6050 modules (pin choice: docs/adr/ADR-011). Both modules are
+ * powered from 3V3 and carry their own pull-up resistors, so the internal pull-ups stay off: a
+ * bus without pull-ups then fails the scan with ESP_ERR_TIMEOUT instead of half-working.
+ * Expanded only in app_i2c.c, where driver/i2c_master.h provides the types.
+ */
+#define APP_I2C_PORT              (0) /**< I2C controller; the ESP32-C3 has only I2C0. */
+#define APP_I2C_SDA_GPIO          (GPIO_NUM_6)
+#define APP_I2C_SCL_GPIO          (GPIO_NUM_7)
+#define APP_I2C_GLITCH_IGNORE_CNT (7U) /**< Glitch filter, I2C clock cycles (ESP-IDF default). */
+#define APP_I2C_PROBE_TIMEOUT_MS  (50) /**< Per-address probe timeout; int like the driver API. */
+
+/** 7-bit address range scanned. 0x00-0x07 and 0x78-0x7F are reserved by the I2C specification. */
+#define APP_I2C_SCAN_ADDR_FIRST (0x08U)
+#define APP_I2C_SCAN_ADDR_LAST  (0x77U)
+
 #endif /* APP_CONFIG_H */

@@ -19,8 +19,8 @@ with how it was confirmed on the actual board.
 | Status LED (blue, on-board) | GPIO8 | 3.3 V → 5.1 kΩ → LED → GPIO8 (pin sinks current); 10 kΩ pull-up | LOW = on | Yes: LED on when log says `led=on` |
 | Button (BOOT, on-board) | GPIO9 | 10 kΩ pull-up to 3.3 V, button to GND; internal pull-up also enabled | LOW = pressed | Yes: 10 presses → 10 events |
 | Power LED (red) | — | VSYS → resistor → LED → GND | always on | Yes |
-| I²C SDA | GPIO6 | Module pull-ups to 3.3 V (values not verified) | — | No: not wired yet |
-| I²C SCL | GPIO7 | Module pull-ups to 3.3 V (values not verified) | — | No: not wired yet |
+| I²C SDA | GPIO6 | Module pull-ups to 3.3 V (values not verified) | — | Yes: bus scan finds both sensors |
+| I²C SCL | GPIO7 | Module pull-ups to 3.3 V (values not verified) | — | Yes: bus scan finds both sensors |
 | LCD RS / E | GPIO10 / GPIO5 | Direct, LCD RW tied to GND | — | No: wired in Step 7 |
 | LCD D4 / D5 / D6 / D7 | GPIO4 / GPIO3 / GPIO1 / GPIO0 | Direct | — | No: wired in Step 7 |
 | Spare | GPIO20, GPIO21, GPIO2 | GPIO21 = UART0 TX, GPIO2 = strapping pin | — | — |
@@ -51,7 +51,7 @@ Expected I²C addresses: **0x76** (BMP280) and **0x68** (MPU-6050).
 | BMP280 module regulator | Not verified: purple 6-pin modules are usually 3.3 V only |
 | MPU-6050 module pin labels (VCC/GND/SCL/SDA/XDA/XCL/AD0/INT) | Not verified: check on the module before wiring |
 | Pull-up resistor values on the modules | Not verified |
-| Addresses 0x76 and 0x68 | Not verified: confirmed by the Step 4 bus scan |
+| Addresses 0x76 and 0x68 | Verified on board 2026-11-29: boot scan finds exactly 0x68 and 0x76 |
 
 ## LCD wiring (Step 7, planned)
 

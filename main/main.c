@@ -25,6 +25,7 @@
 
 #include "app_button.h"
 #include "app_config.h"
+#include "app_i2c.h"
 #include "app_led.h"
 
 static const char *const TAG = "app";
@@ -154,6 +155,12 @@ void app_main(void)
      * A failed button simply never reports events (app_button_poll). */
     const bool led_ok = (app_led_init() == ESP_OK);
     (void)app_button_init(); /* Result already logged by the module. */
+    /* I2C bus + one scan at boot (Step 4). Not essential: on failure the error is logged by the
+     * module and the main loop keeps running, like the LED and button above. */
+    uint32_t i2c_found = 0U;
+    if (app_i2c_init() == ESP_OK) {
+        (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
+    }
     bool led_on = false;
 
     /* vTaskDelayUntil keeps a fixed period independent of the loop's execution time. */

@@ -27,7 +27,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 0–1 | Toolchain check, boot banner, 1 s heartbeat over USB-Serial/JTAG | Done, tested on board |
 | 2 | On-board LED + BOOT button with debounce | Done, tested on board |
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
-| 4 | I²C bus scan | Planned |
+| 4 | I²C bus scan | Done, tested on board (incl. error paths) |
 | 5 | BMP280 driver | Planned |
 | 6 | MPU6050 driver | Planned |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
@@ -50,7 +50,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 |---|---|---|---|
 | Status LED (on-board, blue) | GPIO8 | LOW = on | Yes |
 | BOOT button (on-board) | GPIO9 | LOW = pressed | Yes |
-| I²C SDA / SCL | GPIO6 / GPIO7 | — | No (planned, Step 4) |
+| I²C SDA / SCL | GPIO6 / GPIO7 | — | Yes: scan finds 0x68 (MPU-6050) and 0x76 (BMP280) |
 | LCD RS, E, D4–D7 | GPIO10, GPIO5, GPIO4, GPIO3, GPIO1, GPIO0 | — | No (planned, Step 7) |
 
 GPIO8/9 are strapping pins; why they are still safe to use here is explained in
@@ -62,10 +62,12 @@ GPIO8/9 are strapping pins; why they are still safe to use here is explained in
 flowchart LR
     main["main.c<br/>10 ms loop, 1 s heartbeat"] --> led["app_led<br/>GPIO8 output"]
     main --> btn["app_button<br/>GPIO9 input, debounce"]
+    main --> i2c["app_i2c<br/>I²C master GPIO6/7, boot scan"]
     main --> log["ESP_LOGx<br/>USB-Serial/JTAG console"]
     cfg["app_config.h<br/>pins, periods"] -.-> main
     cfg -.-> led
     cfg -.-> btn
+    cfg -.-> i2c
 ```
 
 A single task polls the button every 10 ms instead of using a GPIO interrupt: debounce needs a time
@@ -121,6 +123,9 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | Long press reports hold time | Pass (`held_ms=1670`) |
 | Button held through reset, released after boot → `held_ms=unknown`; next press reports its real hold time | Pass (on board, `held_ms=160`) |
 | Invalid LED GPIO (temporary test build) → error logged with name and code, system keeps running | Pass (on board) |
+| I²C scan at boot → `found addr=0x68`, `found addr=0x76`, `done found=2` | Pass (on board) |
+| BMP280 SDA wire removed → only 0x68 found (`found=1`), heartbeat continues | Pass (on board) |
+| SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
 There are no automated unit tests yet; host-based tests start with the BMP280 compensation code
@@ -133,12 +138,17 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Version | Flash code | Flash data | DRAM used | Image |
 |---|---|---|---|---|
 | Step 3 (`4fa4edb`) | 72 092 B | 33 524 B | 49 983 B of 321 296 B | 151 283 B |
+| Step 4 (I²C scan, local build) | 85 758 B | 37 812 B | 51 755 B of 321 296 B (16.11 %) | not recorded |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
 - Button contact bounce time: not measured (no logic analyser yet).
 - Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
   events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
+  With the I²C scan: 3344 B on the normal path, 3296 B when the scan fails with a timeout.
+- I²C scan duration: the `init` and `done` log lines are about 10 ms apart; the stuck-bus case takes one 50 ms
+  probe timeout (log timestamps, not a dedicated measurement). The size increase over Step 3 comes mainly from the
+  ESP-IDF I²C master driver (not broken down with a map file).
 
 ## Code quality
 
@@ -159,7 +169,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 4–10 above. Next: I²C bus scan, then the BMP280 driver.
+Steps 5–10 above. Next: the BMP280 driver.
 
 ## License
 
