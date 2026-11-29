@@ -4,6 +4,8 @@ This project follows a pragmatic subset of established safety-critical C guideli
 
 - **MISRA C** — rule numbers below use the MISRA C:2012 numbering, which is retained in MISRA C:2023
   and MISRA C:2025. Rule texts here are paraphrased; consult the official MISRA document for exact wording.
+  Checked edition: MISRA C:2012 (open-source Cppcheck 2.13 addon); rules added in MISRA C:2023/2025 are
+  checked in code review only.
 - **SEI CERT C Coding Standard**
 - **NASA/JPL "Power of 10"** rules for safety-critical code
 - **Barr Group Embedded C Coding Standard (Barr-C:2018)** — readability and naming rules that MISRA
