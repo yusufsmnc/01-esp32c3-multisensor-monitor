@@ -7,11 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- First independent review record, `docs/reviews/2026-11-29-barr-c-subset.md`, and ADR-010 in `docs/adr/`.
+
 ### Changed
 - Coding standard adopts a Barr-C:2018 subset: operator-precedence rule C10, `g_` prefix for globals,
-  module-name prefix for public functions; departures (120-column limit, no `p_`/`b_` prefixes) documented
-  in `docs/coding-standard.md` §9.
-- `TAG` in `main.c` is now `const char *const`, as required by the naming rules (§9).
+  module-name prefix for public functions (#22). Only the Barr-C rules written into the standard apply; the
+  rules not adopted (120-column limit, `p_`/`pp_`/`b_`/`h_` prefixes, brace placement, cast comments, minimum
+  name length) and the `s_` prefix are listed with reasons in `docs/coding-standard.md` §9.
+- Naming rules state the `app_main` and `TAG` exceptions and how `const` objects are named.
+
+### Fixed
+- `TAG` in `main.c` is now `static const char *const`, as `docs/logging.md` (L1) and the naming rules
+  already required (#22).
 
 ## [0.2.0] - 2026-11-28
 

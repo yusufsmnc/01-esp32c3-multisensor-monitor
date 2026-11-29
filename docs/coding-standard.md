@@ -9,7 +9,8 @@ This project follows a pragmatic subset of established safety-critical C guideli
 - **SEI CERT C Coding Standard**
 - **NASA/JPL "Power of 10"** rules for safety-critical code
 - **Barr Group Embedded C Coding Standard (Barr-C:2018)** — readability and naming rules that MISRA
-  does not cover. Adopted as a subset; the departures and their reasons are listed in §9.
+  does not cover. Adopted as a subset: only the Barr-C rules written into this document apply; Barr-C rules
+  that are not written here are not adopted. Notable rules not adopted, with reasons, are listed in §9.
 
 This is **not** a claim of formal MISRA compliance. It is a documented subset, enforced by compiler
 warnings, Cppcheck (with the MISRA addon) and code review. Any intentional violation is recorded in
@@ -113,10 +114,15 @@ is a documented reason not to.
 
 - Formatting: `.clang-format` in the repository root. Run before every commit.
 - Files and functions: `module_action()` in `snake_case`; public functions start with the module name
-  — e.g. `bme280_read_temperature()` (Barr-C).
+  — e.g. `bme280_read_temperature()` (Barr-C). Exception: `app_main()`, whose name is fixed by the
+  ESP-IDF startup code (see also DEV-001 in `deviations.md`).
 - Types: `snake_case_t` — e.g. `bme280_config_t`, `sys_state_t`.
 - Constants and macros: `UPPER_SNAKE_CASE` — e.g. `I2C_TIMEOUT_MS`.
-- File-local (`static`) variables: `s_` prefix — e.g. `s_state`.
+- Modifiable variables with static storage duration (file-scope `static`, or `static` inside a function):
+  `s_` prefix — e.g. `s_state`.
+- `const` objects (not macros) are named like other variables, in `snake_case` without `s_`, because they
+  hold no state — e.g. `loop_ticks`, `cfg`. Exception: the log tag is always `TAG` (ESP-IDF convention,
+  see Logging below).
 - Global variables (external linkage): `g_` prefix — e.g. `g_fault_count` (Barr-C). Globals are avoided
   (D4); the prefix makes every remaining use visible in review.
 - Logging: `ESP_LOGx` with one `static const char *const TAG = "module";` per module.
@@ -124,13 +130,16 @@ is a documented reason not to.
 - Comments explain **why**, not what. Every public function has a brief header comment: purpose,
   parameters, return values, side effects.
 
-**Departures from Barr-C:2018** (decision ADR-010, 2026-11-29):
+**Barr-C:2018 rules not adopted** (decision [ADR-010](adr/ADR-010-barr-c-adoption.md), 2026-11-29):
 
 | Barr-C rule | Project choice | Reason |
 |---|---|---|
-| Lines at most 80 characters | 120 (`ColumnLimit` in `.clang-format`) | Log calls carry several `key=value` fields (logging.md); wrapping them at 80 splits one log event over many lines without making it clearer. Enforced by the clang-format CI check. |
+| Lines at most 80 characters | 120 (`ColumnLimit` in `.clang-format`) | Log calls carry several `key=value` fields (logging.md); wrapping them at 80 splits one log event over many lines without making it clearer. clang-format (CI) wraps code that can be wrapped; lines it cannot break (e.g. long string literals) are checked in review. |
 | `p_`/`pp_` (pointer), `b_` (bool), `h_` (handle) prefixes | Not used | The type is already in the declaration and shown by the editor; the prefixes would mix styles with ESP-IDF APIs and the `s_` convention. Re-evaluated for the STM32 levels (3+). |
 | No `s_` prefix defined | `s_` for file-local variables | ESP-IDF convention; marks state that lives for the whole program but is private to one file. |
+| Opening brace on its own line | Same line for control statements, own line for functions (`BreakBeforeBraces: Linux`) | ESP-IDF and Linux kernel style; enforced by clang-format, so the layout is never a review topic. |
+| Comment on every cast | Not required | The casts in this code are essential-type conversions, mostly for `printf`-style log arguments (e.g. `(unsigned)err` for `%x`); they are checked by the MISRA Rule 10.x checks in CI instead of by comments. |
+| Names at least 3 characters | Not required | Short names are allowed when the meaning is clear in context (`on` in `app_led_set(bool on)`); loop counters still use descriptive names. |
 
 ---
 
