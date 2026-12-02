@@ -8,8 +8,6 @@
 
 #include "esp_log.h"
 
-static const char *const TAG = "bmp280";
-
 /** Register addresses (datasheet section 4.3, table 18). */
 #define BMP280_REG_ID (0xD0U)
 
@@ -22,12 +20,18 @@ static const char *const TAG = "bmp280";
  */
 static esp_err_t read_regs(const bmp280_t *sensor, uint8_t reg, uint8_t *data, size_t len)
 {
+    /* Local copy of the handle: passing sensor->dev directly (read through a const pointer) is reported by the
+     * Cppcheck MISRA addon as Rule 11.8, although no qualifier of the pointed-to object is removed. */
+    i2c_master_dev_handle_t dev = sensor->dev;
+
     /* Write phase: the register address. Read phase: len bytes, auto-increment from reg. */
-    return i2c_master_transmit_receive(sensor->dev, &reg, 1U, data, len, (int)sensor->timeout_ms);
+    return i2c_master_transmit_receive(dev, &reg, 1U, data, len, (int)sensor->timeout_ms);
 }
 
 esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg)
 {
+    /* Block scope (MISRA Rule 8.9): only this function logs. Move to file scope when a second one does. */
+    static const char *const TAG = "bmp280";
     esp_err_t err = ESP_OK;
 
     /* Header contract: on any error the sensor is left detached, also for a NULL cfg. */
@@ -50,7 +54,8 @@ esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg)
 
         /* Deviation DEV-003: i2c_master_bus_add_device() allocates the device object on the heap.
          * Called once at boot; the device is removed only on an init error below. */
-        err = i2c_master_bus_add_device(cfg->bus, &dev_cfg, &sensor->dev);
+        i2c_master_bus_handle_t bus = cfg->bus; /* Local copy: see read_regs() (Cppcheck Rule 11.8 report). */
+        err = i2c_master_bus_add_device(bus, &dev_cfg, &sensor->dev);
 
         if (err != ESP_OK) {
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro

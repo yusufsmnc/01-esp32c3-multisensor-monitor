@@ -31,9 +31,6 @@
 
 static const char *const TAG = "app";
 
-/* BMP280 driver instance (static: no heap). Only the main task uses it. */
-static bmp280_t s_bmp280;
-
 /* The heartbeat runs every HEARTBEAT_LOOPS iterations of the 10 ms main loop. */
 _Static_assert((APP_HEARTBEAT_PERIOD_MS % APP_LOOP_PERIOD_MS) == 0U,
                "heartbeat period must be a multiple of the loop period");
@@ -166,7 +163,9 @@ void app_main(void)
         (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
 
         /* BMP280 (Step 5): attach + chip ID check. Not essential either: on failure the driver logs the
-         * error, leaves the sensor detached and the loop keeps running. */
+         * error, leaves the sensor detached and the loop keeps running.
+         * Driver instance: static storage (no heap), block scope (MISRA Rule 8.9) until the loop reads it. */
+        static bmp280_t s_bmp280;
         const bmp280_config_t bmp_cfg = {.bus = app_i2c_get_bus(),
                                          .addr = APP_BMP280_ADDR,
                                          .scl_speed_hz = APP_BMP280_SCL_HZ,
