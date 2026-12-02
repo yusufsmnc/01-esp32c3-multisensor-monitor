@@ -59,4 +59,13 @@
 #define APP_I2C_SCAN_ADDR_FIRST (0x08U)
 #define APP_I2C_SCAN_ADDR_LAST  (0x77U)
 
+/*
+ * BMP280 (Step 5). Address 0x76: SDO tied to GND on the module, confirmed by the Step 4 bus scan
+ * (2026-11-29). 100 kHz standard mode: the module pull-up values are not verified yet, and the
+ * sensor is read a few times per second, so a faster clock buys nothing.
+ */
+#define APP_BMP280_ADDR       (0x76U)
+#define APP_BMP280_SCL_HZ     (100000U)
+#define APP_BMP280_TIMEOUT_MS (50) /**< One register transfer; int like the driver API. */
+
 #endif /* APP_CONFIG_H */

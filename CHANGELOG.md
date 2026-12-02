@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- BMP280 driver component (`components/bmp280/`): attaches the sensor to the I2C bus and verifies the chip ID (register 0xD0 = 0x58); a BME280 (0x60) or unknown ID is reported and rejected. On any init error the device is removed from the bus again. Configuration is passed in by the application (ADR-012).
+- `app_i2c_get_bus()` so sensor drivers can attach to the bus owned by `app_i2c`.
+
+### Changed
+
+- Deviation DEV-003 extended to `i2c_master_bus_add_device()` (init-time heap use).
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

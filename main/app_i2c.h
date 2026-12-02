@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 
+#include "driver/i2c_master.h"
 #include "esp_err.h"
 
 /**
@@ -25,5 +26,11 @@ esp_err_t app_i2c_init(void);
  *         ESP_ERR_TIMEOUT if a probe timed out (no pull-ups, or a line held low): the scan stops there.
  */
 esp_err_t app_i2c_scan(uint32_t *found_count);
+
+/**
+ * @brief Bus handle for sensor drivers (bmp280_init(), ...), which attach their device to it.
+ * @return The handle, or NULL if app_i2c_init() has not succeeded. Callers must check for NULL.
+ */
+i2c_master_bus_handle_t app_i2c_get_bus(void);
 
 #endif /* APP_I2C_H */

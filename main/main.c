@@ -27,6 +27,7 @@
 #include "app_config.h"
 #include "app_i2c.h"
 #include "app_led.h"
+#include "bmp280.h"
 
 static const char *const TAG = "app";
 
@@ -160,6 +161,16 @@ void app_main(void)
     uint32_t i2c_found = 0U;
     if (app_i2c_init() == ESP_OK) {
         (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
+
+        /* BMP280 (Step 5): attach + chip ID check. Not essential either: on failure the driver logs the
+         * error, leaves the sensor detached and the loop keeps running.
+         * Driver instance: static storage (no heap), block scope (MISRA Rule 8.9) until the loop reads it. */
+        static bmp280_t s_bmp280;
+        const bmp280_config_t bmp_cfg = {.bus = app_i2c_get_bus(),
+                                         .addr = APP_BMP280_ADDR,
+                                         .scl_speed_hz = APP_BMP280_SCL_HZ,
+                                         .timeout_ms = APP_BMP280_TIMEOUT_MS};
+        (void)bmp280_init(&s_bmp280, &bmp_cfg); /* Result already logged by the driver. */
     }
     bool led_on = false;
 
