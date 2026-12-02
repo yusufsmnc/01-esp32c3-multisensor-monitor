@@ -68,4 +68,13 @@
 #define APP_BMP280_SCL_HZ     (100000U)
 #define APP_BMP280_TIMEOUT_MS (50) /**< One register transfer; int like the driver API. */
 
+/*
+ * Forced measurement (Step 5 task 3b, ADR-013): started with the heartbeat (once per second), polled in the
+ * following 10 ms loops until done or until this time since the start has passed. A conversion takes at most
+ * 6.4 ms at x1/x1 (datasheet table 13); 30 ms leaves margin and still detects a sensor that never finishes.
+ * Elapsed time, not a loop count: after a loop overrun vTaskDelayUntil() returns at once, so several loops can run
+ * within less than a millisecond (review R-02, 2026-12-02).
+ */
+#define APP_BMP280_READ_TIMEOUT_US (30000) /**< int64_t comparison with esp_timer_get_time() differences. */
+
 #endif /* APP_CONFIG_H */

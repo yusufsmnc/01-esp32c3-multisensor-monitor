@@ -1,13 +1,17 @@
 /**
  * @file bmp280.c
- * @brief BMP280 driver: device attach, chip ID check (Step 5, task 1), calibration readout (task 2) and
- *        measurement settings (task 3a).
+ * @brief BMP280 driver: device attach, chip ID check (Step 5, task 1), calibration readout (task 2),
+ *        measurement settings (task 3a) and forced-mode raw readout (task 3b).
  */
 #include "bmp280.h"
 
 #include <stddef.h>
 
 #include "esp_log.h"
+
+/* File scope since task 3b: bmp280_init() and configure() both log (MISRA Rule 8.9 allows it once two functions
+ * use it). */
+static const char *const TAG = "bmp280";
 
 /** Register addresses (datasheet section 4.3, table 18). */
 #define BMP280_REG_ID (0xD0U)
@@ -29,14 +33,19 @@
 #define BMP280_OSRS_X1 (0x01U)
 /** mode[1:0] = 00: sleep, no conversion running (datasheet 3.6, table 10). */
 #define BMP280_MODE_SLEEP (0x00U)
+/** mode[1:0] field of ctrl_meas (table 20). */
+#define BMP280_MODE_MASK (0x03U)
+/** osrs_t[7:5] and osrs_p[4:2] fields of ctrl_meas together (table 20). */
+#define BMP280_OSRS_MASK (0xFCU)
+/** osrs fields for temperature x1 and pressure x1 (ADR-013); shared by the init and forced values below. */
+#define BMP280_OSRS_X1_X1 ((uint8_t)((BMP280_OSRS_X1 << BMP280_OSRS_T_SHIFT) | (BMP280_OSRS_X1 << BMP280_OSRS_P_SHIFT)))
 
 /**
- * ctrl_meas value written at init: temperature x1, pressure x1, sleep mode.
+ * ctrl_meas value written at init: temperature x1, pressure x1, sleep mode (= 0x24).
  * x1/x1 follows the "weather monitoring" use case (datasheet table 15, ADR-013); a measurement is started
  * later by switching mode to forced, so init leaves the sensor asleep.
  */
-#define BMP280_CTRL_MEAS_INIT                                                                                          \
-    ((uint8_t)((BMP280_OSRS_X1 << BMP280_OSRS_T_SHIFT) | (BMP280_OSRS_X1 << BMP280_OSRS_P_SHIFT) | BMP280_MODE_SLEEP))
+#define BMP280_CTRL_MEAS_INIT ((uint8_t)(BMP280_OSRS_X1_X1 | BMP280_MODE_SLEEP))
 
 /**
  * config value: t_sb = 000 (unused in forced mode), filter = 000 (off), spi3w_en = 0 (I2C).
@@ -44,6 +53,27 @@
  * revision (table 6 gives coefficients only); "000 = off" is taken from the reset state, not from a code table.
  */
 #define BMP280_CONFIG_INIT (0x00U)
+
+/** mode[1:0] = 01: forced, one measurement then back to sleep (datasheet 3.6.2, table 10; 10 also means forced). */
+#define BMP280_MODE_FORCED (0x01U)
+
+/**
+ * ctrl_meas value that starts one measurement: temperature x1, pressure x1, forced mode (= 0x25).
+ * The oversampling fields are written again on purpose: an I2C write replaces the whole 8-bit register
+ * (address/data pair, datasheet 5.2.1), there is no write to the 2 mode bits alone. Writing only the mode code
+ * would set osrs_t = osrs_p = 000 = "skipped", and both outputs would read 0x80000.
+ */
+#define BMP280_CTRL_MEAS_FORCED ((uint8_t)(BMP280_OSRS_X1_X1 | BMP280_MODE_FORCED))
+
+/** "status" register: measuring[3], im_update[0] (datasheet 4.3.3, table 19). ctrl_meas (0xF4) follows directly. */
+#define BMP280_REG_STATUS (0xF3U)
+/** status bit 3: 1 while a conversion runs, 0 once results are in the data registers (table 19). */
+#define BMP280_STATUS_MEASURING (1U << 3U)
+
+/** First data register: press_msb. 0xF7..0xF9 = press msb/lsb/xlsb, 0xFA..0xFC = temp msb/lsb/xlsb (3.9). */
+#define BMP280_REG_DATA_START (0xF7U)
+/** Data block length: 3 pressure + 3 temperature bytes, read in one burst (datasheet 3.9). */
+#define BMP280_DATA_LEN (6U)
 
 /**
  * @brief Read @p len consecutive registers starting at @p reg.
@@ -103,6 +133,11 @@ static esp_err_t configure(const bmp280_t *sensor)
 
         if ((err == ESP_OK) && ((readback[0] != BMP280_CTRL_MEAS_INIT) || (readback[1] != BMP280_CONFIG_INIT))) {
             err = ESP_ERR_INVALID_RESPONSE;
+            /* The caller logs only the error code; the bytes show which register differed and how. */
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGE(TAG, "init: read-back mismatch ctrl_meas=0x%02x expected=0x%02x config=0x%02x expected=0x%02x",
+                     (unsigned)readback[0], (unsigned)BMP280_CTRL_MEAS_INIT, (unsigned)readback[1],
+                     (unsigned)BMP280_CONFIG_INIT);
         }
     }
 
@@ -179,8 +214,6 @@ static esp_err_t read_calib(bmp280_t *sensor)
 
 esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg)
 {
-    /* Block scope (MISRA Rule 8.9): only this function logs. Move to file scope when a second one does. */
-    static const char *const TAG = "bmp280";
     esp_err_t err = ESP_OK;
 
     /* Header contract: on any error the sensor is left detached, also for a NULL cfg. */
@@ -270,6 +303,81 @@ esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg)
                 ESP_LOGW(TAG, "init: remove device failed (err=%s/0x%x)", esp_err_to_name(rm_err), (unsigned)rm_err);
             }
             sensor->dev = NULL;
+        }
+    }
+
+    return err;
+}
+
+/**
+ * @brief Combine msb, lsb and xlsb[7:4] into a right-aligned 20-bit value (datasheet tables 24 and 25).
+ * @param[in] buf Points at the msb register; buf[1] = lsb, buf[2] = xlsb. Caller guarantees 3 readable bytes.
+ */
+static int32_t decode_20bit(const uint8_t *buf)
+{
+    const uint32_t value = (((uint32_t)buf[0] << 12U) | ((uint32_t)buf[1] << 4U)) | ((uint32_t)buf[2] >> 4U);
+
+    return (int32_t)value; /* At most 0xFFFFF: fits in int32_t. */
+}
+
+/* Implements: forced-mode trigger (Step 5 task 3b, ADR-013). */
+esp_err_t bmp280_start_measurement(const bmp280_t *sensor)
+{
+    esp_err_t err;
+
+    if (sensor == NULL) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (sensor->dev == NULL) {
+        err = ESP_ERR_INVALID_STATE; /* bmp280_init() failed or was not called. */
+    } else {
+        err = write_reg(sensor, BMP280_REG_CTRL_MEAS, BMP280_CTRL_MEAS_FORCED);
+    }
+
+    return err;
+}
+
+/*
+ * Implements: raw readout of one forced measurement (Step 5 task 3b).
+ *
+ * Freshness marker = the mode bits of ctrl_meas. bmp280_start_measurement() writes mode = forced, and the sensor
+ * itself returns to sleep (mode = 00) when the conversion is done (datasheet 3.6.2), so mode == sleep after a start
+ * means this conversion finished. A data value cannot be the marker: 0x80000 ("skipped", tables 4-5) is also a valid
+ * x1 result (21.33 degC with this part's calibration, review R-01 2026-12-02), and "measuring == 0" alone is also
+ * true before the conversion has started (review R-02).
+ */
+esp_err_t bmp280_read_raw(const bmp280_t *sensor, bmp280_raw_t *raw)
+{
+    esp_err_t err;
+
+    if ((sensor == NULL) || (raw == NULL)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (sensor->dev == NULL) {
+        err = ESP_ERR_INVALID_STATE;
+    } else {
+        uint8_t state[2] = {0}; /* [0] = status (0xF3), [1] = ctrl_meas (0xF4): one burst, one point in time. */
+        err = read_regs(sensor, BMP280_REG_STATUS, state, sizeof(state));
+
+        if (err == ESP_OK) {
+            if ((state[1] & BMP280_OSRS_MASK) != BMP280_OSRS_X1_X1) {
+                /* Settings lost: the sensor was reset (power-on reset value of ctrl_meas is 0x00, table 18) or the
+                 * bus returned garbage. The next start writes the oversampling fields again. */
+                err = ESP_ERR_INVALID_RESPONSE;
+            } else if (((state[1] & BMP280_MODE_MASK) != BMP280_MODE_SLEEP) ||
+                       ((state[0] & BMP280_STATUS_MEASURING) != 0U)) {
+                err = ESP_ERR_NOT_FINISHED;
+            } else {
+                /* Back in sleep and not measuring: the conversion is done, read the data below. */
+            }
+        }
+
+        if (err == ESP_OK) {
+            uint8_t data[BMP280_DATA_LEN] = {0}; /* [0..2] = press msb/lsb/xlsb, [3..5] = temp msb/lsb/xlsb */
+            err = read_regs(sensor, BMP280_REG_DATA_START, data, sizeof(data));
+
+            if (err == ESP_OK) {
+                raw->adc_p = decode_20bit(&data[0]);
+                raw->adc_t = decode_20bit(&data[3]);
+            }
         }
     }
 

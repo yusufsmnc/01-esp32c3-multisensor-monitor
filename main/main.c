@@ -1,6 +1,7 @@
 /**
  * @file main.c
- * @brief Level 1 / Step 3: boot banner, heartbeat log + LED blink, debounced button.
+ * @brief Level 1 (Steps 1-5): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
+ *        BMP280 forced measurement (raw values) once per second.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -141,10 +142,72 @@ static void handle_button_event(app_button_event_t evt)
 }
 
 /**
+ * Forced-measurement bookkeeping of the main loop (Step 5 task 3b).
+ * Deviation DEV-004 (rules S1, F5): state in flags and no retry -> degraded step until the system-mode state
+ * machine of Step 8 replaces this struct.
+ */
+typedef struct {
+    bmp280_t dev;     /**< Driver instance. */
+    bool ok;          /**< bmp280_init() returned ESP_OK; nothing else runs otherwise. */
+    bool pending;     /**< A measurement was started and its result is not read yet. */
+    uint32_t tries;   /**< Read attempts for the pending measurement (logged only). */
+    int64_t start_us; /**< esp_timer time of the start: read timeout and start-to-result time in the log. */
+} app_bmp_t;
+
+/* Starts a forced measurement unless one is still pending. Called with the heartbeat.
+ * Blocks for one I2C write (at most APP_BMP280_TIMEOUT_MS on a stuck bus). */
+static void bmp_start(app_bmp_t *bmp)
+{
+    if (bmp->ok && !bmp->pending) {
+        const esp_err_t err = bmp280_start_measurement(&bmp->dev);
+
+        if (err == ESP_OK) {
+            bmp->pending = true;
+            bmp->tries = 0U;
+            bmp->start_us = esp_timer_get_time();
+        } else {
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGW(TAG, "bmp280: start failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
+        }
+    }
+}
+
+/* Polls the pending measurement until it is done or APP_BMP280_READ_TIMEOUT_US has passed since the start.
+ * Called every 10 ms loop; does not wait for the conversion, but blocks for up to two I2C transfers
+ * (at most 2 x APP_BMP280_TIMEOUT_MS on a stuck bus). */
+static void bmp_poll(app_bmp_t *bmp)
+{
+    if (bmp->pending) {
+        bmp280_raw_t raw = {0};
+        const esp_err_t err = bmp280_read_raw(&bmp->dev, &raw);
+        /* Measured after the read, so a slow transfer counts towards the timeout. */
+        const int64_t wait_us = esp_timer_get_time() - bmp->start_us;
+
+        bmp->tries++;
+        if (err == ESP_OK) {
+            bmp->pending = false;
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGI(TAG, "bmp280: raw adc_t=%" PRId32 " adc_p=%" PRId32 " tries=%" PRIu32 " wait_us=%" PRId64,
+                     raw.adc_t, raw.adc_p, bmp->tries, wait_us);
+        } else if ((err == ESP_ERR_NOT_FINISHED) && (wait_us < (int64_t)APP_BMP280_READ_TIMEOUT_US)) {
+            /* Still converting: try again in the next loop. */
+        } else {
+            /* Timeout (still NOT_FINISHED) or a bus/sensor error. Drop this measurement; the next heartbeat
+             * starts a new one. Recovery (re-init, DEGRADED mode) comes with Step 8 (DEV-004). */
+            bmp->pending = false;
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGW(TAG, "bmp280: read failed tries=%" PRIu32 " wait_us=%" PRId64 " (err=%s/0x%x)", bmp->tries,
+                     wait_us, esp_err_to_name(err), (unsigned)err);
+        }
+    }
+}
+
+/**
  * ESP-IDF entry point, called once by the startup code in the main task (priority 1, stack
- * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED and button, then runs the
- * 10 ms main loop forever: button sampling every loop, heartbeat (LED toggle + log) every 1 s.
- * Never returns. Init failures of the LED or button are logged and the loop keeps running.
+ * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button and I2C bus, scans the bus
+ * once and initialises the BMP280, then runs the 10 ms main loop forever: button sampling and BMP280 result polling
+ * every loop; every 1 s the heartbeat (LED toggle + log) and the start of a BMP280 forced measurement.
+ * Never returns. Init failures are logged and the loop keeps running without that part.
  */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)
@@ -159,18 +222,18 @@ void app_main(void)
     /* I2C bus + one scan at boot (Step 4). Not essential: on failure the error is logged by the
      * module and the main loop keeps running, like the LED and button above. */
     uint32_t i2c_found = 0U;
+    /* BMP280 state: static storage (no heap, not on the 4 KB task stack), block scope (MISRA Rule 8.9). */
+    static app_bmp_t s_bmp = {0};
     if (app_i2c_init() == ESP_OK) {
         (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
 
-        /* BMP280 (Step 5): attach + chip ID check. Not essential either: on failure the driver logs the
-         * error, leaves the sensor detached and the loop keeps running.
-         * Driver instance: static storage (no heap), block scope (MISRA Rule 8.9) until the loop reads it. */
-        static bmp280_t s_bmp280;
+        /* BMP280 (Step 5). Not essential either: on failure the driver logs the error, leaves the sensor
+         * detached, and the loop keeps running without measurements (s_bmp.ok stays false). */
         const bmp280_config_t bmp_cfg = {.bus = app_i2c_get_bus(),
                                          .addr = APP_BMP280_ADDR,
                                          .scl_speed_hz = APP_BMP280_SCL_HZ,
                                          .timeout_ms = APP_BMP280_TIMEOUT_MS};
-        (void)bmp280_init(&s_bmp280, &bmp_cfg); /* Result already logged by the driver. */
+        s_bmp.ok = (bmp280_init(&s_bmp.dev, &bmp_cfg) == ESP_OK); /* Error already logged by the driver. */
     }
     bool led_on = false;
 
@@ -184,10 +247,15 @@ void app_main(void)
         /* 1) Button: sampled every loop (debounce needs a fixed sample period). */
         handle_button_event(app_button_poll());
 
-        /* 2) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED and log. */
+        /* 2) BMP280: poll the measurement started by an earlier heartbeat (no waiting for the conversion). Runs
+         * before the heartbeat so a new start is first polled one loop (about 10 ms) later. */
+        bmp_poll(&s_bmp);
+
+        /* 3) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED, log, start a BMP280 measurement. */
         loops++;
         if (loops >= HEARTBEAT_LOOPS) {
             loops = 0U;
+            bmp_start(&s_bmp);
             if (led_ok) {
                 led_on = !led_on;
                 const esp_err_t err = app_led_set(led_on);
