@@ -69,7 +69,7 @@ static int16_t le_s16(const uint8_t *buf)
  */
 static esp_err_t read_calib(bmp280_t *sensor)
 {
-    uint8_t raw[BMP280_CALIB_LEN] = {0U};
+    uint8_t raw[BMP280_CALIB_LEN] = {0}; /* Exactly {0}: the MISRA Rule 9.3 exception does not accept {0U}. */
     esp_err_t err = read_regs(sensor, BMP280_REG_CALIB_START, raw, sizeof(raw));
 
     if (err == ESP_OK) {
