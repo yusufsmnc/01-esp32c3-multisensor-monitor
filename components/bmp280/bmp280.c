@@ -1,6 +1,7 @@
 /**
  * @file bmp280.c
- * @brief BMP280 driver: device attach, chip ID check (Step 5, task 1) and calibration readout (task 2).
+ * @brief BMP280 driver: device attach, chip ID check (Step 5, task 1), calibration readout (task 2) and
+ *        measurement settings (task 3a).
  */
 #include "bmp280.h"
 
@@ -14,6 +15,35 @@
 #define BMP280_REG_CALIB_START (0x88U)
 /** Calibration block length in bytes: 3 temperature + 9 pressure values, 2 bytes each. */
 #define BMP280_CALIB_LEN (24U)
+
+/** "ctrl_meas" register: osrs_t[7:5], osrs_p[4:2], mode[1:0] (datasheet 4.3.4, table 20). */
+#define BMP280_REG_CTRL_MEAS (0xF4U)
+/** "config" register: t_sb[7:5], filter[4:2], spi3w_en[0] (datasheet 4.3.5, table 23). */
+#define BMP280_REG_CONFIG (0xF5U)
+
+/** Bit position of osrs_t in ctrl_meas (table 20). */
+#define BMP280_OSRS_T_SHIFT (5U)
+/** Bit position of osrs_p in ctrl_meas (table 20). */
+#define BMP280_OSRS_P_SHIFT (2U)
+/** Oversampling x1 code, same for osrs_t and osrs_p (tables 21 and 22). */
+#define BMP280_OSRS_X1 (0x01U)
+/** mode[1:0] = 00: sleep, no conversion running (datasheet 3.6, table 10). */
+#define BMP280_MODE_SLEEP (0x00U)
+
+/**
+ * ctrl_meas value written at init: temperature x1, pressure x1, sleep mode.
+ * x1/x1 follows the "weather monitoring" use case (datasheet table 15, ADR-013); a measurement is started
+ * later by switching mode to forced, so init leaves the sensor asleep.
+ */
+#define BMP280_CTRL_MEAS_INIT                                                                                          \
+    ((uint8_t)((BMP280_OSRS_X1 << BMP280_OSRS_T_SHIFT) | (BMP280_OSRS_X1 << BMP280_OSRS_P_SHIFT) | BMP280_MODE_SLEEP))
+
+/**
+ * config value: t_sb = 000 (unused in forced mode), filter = 000 (off), spi3w_en = 0 (I2C).
+ * 0x00 is also the reset state (datasheet table 18). The filter bit codes are not listed in this datasheet
+ * revision (table 6 gives coefficients only); "000 = off" is taken from the reset state, not from a code table.
+ */
+#define BMP280_CONFIG_INIT (0x00U)
 
 /**
  * @brief Read @p len consecutive registers starting at @p reg.
@@ -30,6 +60,53 @@ static esp_err_t read_regs(const bmp280_t *sensor, uint8_t reg, uint8_t *data, s
 
     /* Write phase: the register address. Read phase: len bytes, auto-increment from reg. */
     return i2c_master_transmit_receive(dev, &reg, 1U, data, len, (int)sensor->timeout_ms);
+}
+
+/**
+ * @brief Write one register.
+ *
+ * I2C write sequence (datasheet 5.2.1): START, addr+W, reg, value, STOP. The sensor expects register
+ * address / data pairs and does not auto-increment on writes, so one call writes exactly one register.
+ * Second and last bus seam next to read_regs().
+ *
+ * @return ESP_OK, or the error of i2c_master_transmit() (ESP_ERR_INVALID_RESPONSE on NACK, ESP_ERR_TIMEOUT).
+ */
+static esp_err_t write_reg(const bmp280_t *sensor, uint8_t reg, uint8_t value)
+{
+    const uint8_t buf[2] = {reg, value};
+    /* Local copy of the handle: see read_regs() (Cppcheck Rule 11.8 report). */
+    i2c_master_dev_handle_t dev = sensor->dev;
+
+    return i2c_master_transmit(dev, buf, sizeof(buf), (int)sensor->timeout_ms);
+}
+
+/**
+ * @brief Put the sensor to sleep with the init settings and verify them by reading back.
+ *
+ * Order matters: writes to "config" may be ignored in normal mode (datasheet 4.3.5), and an ESP32 reset does not
+ * power-cycle the sensor, so it can still be in normal mode from an earlier firmware. Sleep first, then config.
+ *
+ * @return ESP_OK, the I2C error of the first failing transfer, or ESP_ERR_INVALID_RESPONSE if a read-back
+ *         value differs from what was written.
+ */
+static esp_err_t configure(const bmp280_t *sensor)
+{
+    esp_err_t err = write_reg(sensor, BMP280_REG_CTRL_MEAS, BMP280_CTRL_MEAS_INIT);
+
+    if (err == ESP_OK) {
+        err = write_reg(sensor, BMP280_REG_CONFIG, BMP280_CONFIG_INIT);
+    }
+
+    if (err == ESP_OK) {
+        uint8_t readback[2] = {0}; /* [0] = ctrl_meas (0xF4), [1] = config (0xF5) */
+        err = read_regs(sensor, BMP280_REG_CTRL_MEAS, readback, sizeof(readback));
+
+        if ((err == ESP_OK) && ((readback[0] != BMP280_CTRL_MEAS_INIT) || (readback[1] != BMP280_CONFIG_INIT))) {
+            err = ESP_ERR_INVALID_RESPONSE;
+        }
+    }
+
+    return err;
 }
 
 /**
@@ -159,6 +236,17 @@ esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg)
                     ESP_LOGI(TAG, "init: calib p1=%u p2=%d p3=%d p4=%d p5=%d p6=%d p7=%d p8=%d p9=%d",
                              (unsigned)c->dig_p1, (int)c->dig_p2, (int)c->dig_p3, (int)c->dig_p4, (int)c->dig_p5,
                              (int)c->dig_p6, (int)c->dig_p7, (int)c->dig_p8, (int)c->dig_p9);
+
+                    err = configure(sensor);
+                    if (err != ESP_OK) {
+                        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+                        ESP_LOGE(TAG, "init: configure failed addr=0x%02x (err=%s/0x%x)", (unsigned)cfg->addr,
+                                 esp_err_to_name(err), (unsigned)err);
+                    } else {
+                        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+                        ESP_LOGI(TAG, "init: configured ctrl_meas=0x%02x config=0x%02x mode=sleep",
+                                 (unsigned)BMP280_CTRL_MEAS_INIT, (unsigned)BMP280_CONFIG_INIT);
+                    }
                 }
             } else if (sensor->chip_id == BMP280_CHIP_ID_BME280) {
                 err = ESP_ERR_NOT_SUPPORTED;

@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BMP280 calibration readout: `bmp280_init()` reads the 24-byte trimming block (0x88–0x9F) in one burst, decodes the
   little-endian values explicitly (no `memcpy` onto the struct; signed values converted without implementation-defined
   casts), rejects a block with `dig_T1` or `dig_P1` equal to 0 (`ESP_ERR_INVALID_RESPONSE`) and logs the coefficients once.
+- BMP280 measurement settings (ADR-013): `bmp280_init()` puts the sensor to sleep with temperature and pressure
+  oversampling x1 (`ctrl_meas` 0xF4 = 0x24), then writes `config` 0xF5 = 0x00 (IIR filter off) and reads both back;
+  a mismatch fails init with `ESP_ERR_INVALID_RESPONSE`. Sleep is written first because an ESP32 reset does not
+  power-cycle the sensor. New `write_reg()` bus seam (one register per I2C write).
 
 ### Changed
 
