@@ -57,13 +57,15 @@ typedef struct {
 } bmp280_t;
 
 /**
- * @brief Attach the sensor to the bus, verify its chip ID and read its calibration data.
+ * @brief Attach the sensor to the bus, verify its chip ID, read its calibration data and write the measurement
+ *        settings (temperature x1, pressure x1, IIR filter off), leaving the sensor in sleep mode.
  * @param[out] sensor Driver instance to initialise. Must not be NULL.
  * @param[in]  cfg    Bus, address and timing. Must not be NULL; cfg->bus must not be NULL.
- * @return ESP_OK if a BMP280 answered with chip ID 0x58 and plausible calibration data,
+ * @return ESP_OK if a BMP280 answered with chip ID 0x58, plausible calibration data, and read back the settings,
  *         ESP_ERR_INVALID_ARG for a NULL pointer or NULL bus,
  *         ESP_ERR_NOT_SUPPORTED if the device answered with another chip ID (e.g. 0x60 = BME280),
- *         ESP_ERR_INVALID_RESPONSE if dig_T1 or dig_P1 read as 0 (bus fault or bad part),
+ *         ESP_ERR_INVALID_RESPONSE if dig_T1 or dig_P1 read as 0 (bus fault or bad part) or a settings register
+ *         read back a different value,
  *         or the I2C driver error (ESP_ERR_INVALID_RESPONSE on NACK, ESP_ERR_TIMEOUT, ESP_ERR_NO_MEM).
  *         On any error the sensor is left detached (sensor->dev == NULL).
  */
