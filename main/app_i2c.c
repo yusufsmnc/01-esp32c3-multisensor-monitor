@@ -85,3 +85,8 @@ esp_err_t app_i2c_scan(uint32_t *found_count)
 
     return err;
 }
+
+i2c_master_bus_handle_t app_i2c_get_bus(void)
+{
+    return s_bus;
+}
