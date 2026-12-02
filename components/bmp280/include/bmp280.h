@@ -48,6 +48,16 @@ typedef struct {
     int16_t dig_p9;  /**< 0x9E/0x9F, signed. */
 } bmp280_calib_t;
 
+/**
+ * Raw (uncompensated) ADC outputs of one measurement, right-aligned 20-bit values (datasheet 3.9, tables 24-25).
+ * Unsigned on the wire; stored as int32_t because the compensation formula (datasheet 3.11.3, task 3c) does
+ * signed arithmetic on them, and 20 bits fit either way.
+ */
+typedef struct {
+    int32_t adc_t; /**< ut[19:0] from 0xFA..0xFC. */
+    int32_t adc_p; /**< up[19:0] from 0xF7..0xF9. */
+} bmp280_raw_t;
+
 /** Driver instance. Owned by the caller (static storage); fields are private to bmp280.c. */
 typedef struct {
     i2c_master_dev_handle_t dev; /**< NULL until bmp280_init() succeeds. */
@@ -70,5 +80,39 @@ typedef struct {
  *         On any error the sensor is left detached (sensor->dev == NULL).
  */
 esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg);
+
+/**
+ * @brief Start one forced-mode measurement and return immediately (no waiting).
+ *
+ * Writes ctrl_meas = forced mode: one I2C write, blocking for at most cfg->timeout_ms. The conversion takes at most
+ * 6.4 ms with x1/x1 oversampling (datasheet table 13); afterwards the sensor returns to sleep by itself (datasheet
+ * 3.6.2). Poll the result with bmp280_read_raw(); when and for how long is the caller's choice (ADR-013).
+ *
+ * @param[in] sensor Instance initialised by bmp280_init().
+ * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, ESP_ERR_INVALID_STATE if the sensor is not initialised,
+ *         or the I2C driver error.
+ */
+esp_err_t bmp280_start_measurement(const bmp280_t *sensor);
+
+/**
+ * @brief Read the raw result of the measurement started by bmp280_start_measurement().
+ *
+ * Reads status (0xF3) and ctrl_meas (0xF4) in one burst. The conversion is done when the sensor has put itself back
+ * to sleep (mode bits 00) and "measuring" (bit 3) is 0. Then reads 0xF7..0xFC in one burst so pressure and
+ * temperature come from the same conversion (datasheet 3.9). Blocks for at most two I2C transfers
+ * (2 x cfg->timeout_ms).
+ * Call only after bmp280_start_measurement(): before any start the sensor also reads as asleep, and the data
+ * registers hold an older result.
+ *
+ * @param[in]  sensor Instance initialised by bmp280_init().
+ * @param[out] raw    Raw values; written only on ESP_OK.
+ * @return ESP_OK,
+ *         ESP_ERR_NOT_FINISHED if the conversion is still running (call again later; the caller bounds the wait),
+ *         ESP_ERR_INVALID_RESPONSE if the oversampling fields of ctrl_meas lost their value (sensor reset or bus
+ *         fault; the next bmp280_start_measurement() writes them again),
+ *         ESP_ERR_INVALID_STATE if the sensor is not initialised, ESP_ERR_INVALID_ARG for NULL,
+ *         or the I2C driver error.
+ */
+esp_err_t bmp280_read_raw(const bmp280_t *sensor, bmp280_raw_t *raw);
 
 #endif /* BMP280_H */

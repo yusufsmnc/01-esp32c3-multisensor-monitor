@@ -28,7 +28,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 2 | On-board LED + BOOT button with debounce | Done, tested on board |
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
-| 5 | BMP280 driver | In progress (chip ID check, calibration readout and measurement settings done) |
+| 5 | BMP280 driver | In progress (chip ID check, calibration readout, measurement settings and raw forced-mode readout done) |
 | 6 | MPU6050 driver | Planned |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
@@ -40,7 +40,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | Part | Notes | Status |
 |---|---|---|
 | ESP32-C3 SuperMini (ESP32-C3FN4, rev v0.4, 4 MB flash) | Console on internal USB-Serial/JTAG | In use |
-| BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58, calibration readout and settings write-verify verified |
+| BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58, calibration readout, settings write-verify and raw forced-mode readout verified |
 | MPU6050 module (GY-521) | 3-axis accelerometer + gyroscope | Connected, I²C 0x68 (found by scan) |
 | 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot | Not connected yet |
 
@@ -129,6 +129,8 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | BMP280 SDA wire removed → `init: chip id read failed addr=0x76 (err=ESP_ERR_INVALID_RESPONSE/0x108)`, device removed from the bus, heartbeat continues | Pass (on board) |
 | BMP280 calibration readout → `calib t1=28500 t2=26201 t3=50`, `calib p1=36753 p2=-10581 … p9=6000`: `dig_T1`/`dig_P1` non-zero, negative values decoded with correct sign; register layout checked against datasheet table 17. Values are confirmed only once compensation gives plausible °C/hPa (next task) | Partial (on board) |
 | BMP280 settings (ADR-013) → `configured ctrl_meas=0x24 config=0x00 mode=sleep` (values read back and compared) | Pass (on board) |
+| BMP280 forced measurement, started with the heartbeat and read in the next 10 ms loop → `raw adc_t=536416 adc_p=397904 tries=1 wait_us=11073`: done at the first read in every sample (`tries=1`), values in 20-bit range, all multiples of 16 as expected for x1 oversampling (16-bit resolution). Re-tested after the review fixes (R-01/R-02): `raw adc_t=533904 adc_p=397344 tries=1 wait_us=11182`, 8/8 samples `tries=1`, wait 11.13–11.18 ms, so the ctrl_meas mode bits do read back 00 (sleep) after a forced conversion | Pass (on board) |
+| BMP280 SDA wire removed while running (twice, several seconds each) → `bmp280: start failed (err=ESP_ERR_INVALID_RESPONSE/0x108)` once per second, heartbeat continues; after reconnecting, `raw …` lines resume without re-init | Pass (on board) |
 | Sensor left in normal mode by a previous firmware (`ctrl_meas=0x27 config=0xc0`, temporary test build) → after ESP32 reset `configured ctrl_meas=0x24 config=0x00` | Pass (on board) |
 | Settings read back differently → `init: configure failed (err=ESP_ERR_INVALID_RESPONSE)`; `config` write during an active conversion | Not tested |
 | Calibration read fails after a good chip ID, or `dig_T1`/`dig_P1` = 0 | Not tested (planned as host test with a mocked `read_regs()`) |
@@ -149,6 +151,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Step 5 task 1 (BMP280 chip ID, local build) | 89 196 B | 39 020 B | 51 763 B of 321 296 B (16.11 %) | not recorded |
 | Step 5 task 2 (BMP280 calibration, local build) | 89 716 B | 39 220 B | 51 787 B of 321 296 B (16.12 %) | 176 303 B |
 | Step 5 task 3a (BMP280 settings, local build) | 90 508 B | 39 412 B | 51 787 B of 321 296 B (16.12 %) | 177 287 B |
+| Step 5 task 3b (BMP280 raw readout incl. review fixes, local build) | 91 184 B | 39 700 B | 51 811 B of 321 296 B (16.13 %) | 178 251 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -156,7 +159,10 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
   events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
   With the I²C scan: 3344 B on the normal path, 3296 B when the scan fails with a timeout.
-  With BMP280 init (task 3a, normal path): 3228 B.
+  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B.
+- BMP280 forced measurement: start-to-result time 11.03–11.07 ms (`wait_us`, `esp_timer`, 10 samples on board) =
+  one 10 ms loop period plus the status and data reads; the conversion itself (max. 6.4 ms, datasheet table 13)
+  is not measured separately.
 - I²C scan duration: the `init` and `done` log lines are about 10 ms apart; the stuck-bus case takes one 50 ms
   probe timeout (log timestamps, not a dedicated measurement). The size increase over Step 3 comes mainly from the
   ESP-IDF I²C master driver (not broken down with a map file).
@@ -176,11 +182,14 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   confirmed yet.
 - An overrun of the 10 ms loop period is not detected (the return value of `vTaskDelayUntil` is
   ignored). Deadline-miss counting is planned for Level 2.
-- Sensor readings are not implemented yet: the BMP280 driver verifies the chip ID, reads the calibration data and writes the measurement settings so far.
+- Sensor readings are raw only: the BMP280 driver returns uncompensated 20-bit ADC values; conversion to °C/hPa is the next task.
+- A BMP280 read error drops the measurement and the next heartbeat starts a new one; there is no re-init or
+  DEGRADED mode yet (Step 8, deviation DEV-004). Not tested on board: the read-timeout path (`ESP_ERR_NOT_FINISHED`
+  for 30 ms) and a disconnect between start and read.
 
 ## Future work
 
-Steps 5–10 above. Next: BMP280 forced measurement with status polling and raw readout, then temperature/pressure compensation.
+Steps 5–10 above. Next: BMP280 temperature/pressure compensation (datasheet 3.11.3) with host-based tests.
 
 ## License
 

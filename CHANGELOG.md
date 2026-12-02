@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   oversampling x1 (`ctrl_meas` 0xF4 = 0x24), then writes `config` 0xF5 = 0x00 (IIR filter off) and reads both back;
   a mismatch fails init with `ESP_ERR_INVALID_RESPONSE`. Sleep is written first because an ESP32 reset does not
   power-cycle the sensor. New `write_reg()` bus seam (one register per I2C write).
+- BMP280 raw readout: `bmp280_start_measurement()` writes forced mode (`ctrl_meas` = 0x25) and returns at once;
+  `bmp280_read_raw()` reads status and `ctrl_meas` in one burst and returns `ESP_ERR_NOT_FINISHED` until the sensor
+  is back in sleep mode with `measuring` = 0 (the mode bits we set and the sensor clears mark a fresh result), then
+  reads 0xF7–0xFC in one burst and decodes the 20-bit `adc_P`/`adc_T`. Lost oversampling fields (sensor reset) give
+  `ESP_ERR_INVALID_RESPONSE`. Split start/read instead of a blocking wait: the FreeRTOS tick is 10 ms and the main
+  loop samples the button every 10 ms. The main loop starts a measurement with the heartbeat and polls it in the
+  following loops until done or 30 ms after the start (elapsed time, not a loop count), logging `adc_t`, `adc_p`,
+  the number of polls and the start-to-result time.
+- BMP280 settings read-back mismatch now logs the read and expected bytes.
+- Independent review record `docs/reviews/2026-12-02-bmp280-raw-read.md`; temporary deviation DEV-004 (measurement
+  state in flags, no degraded mode until Step 8); DEV-003 now names `i2c_master_transmit()`.
 
 ### Changed
 
