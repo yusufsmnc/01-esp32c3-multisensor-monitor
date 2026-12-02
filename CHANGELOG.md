@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - BMP280 driver component (`components/bmp280/`): attaches the sensor to the I2C bus and verifies the chip ID (register 0xD0 = 0x58); a BME280 (0x60) or unknown ID is reported and rejected. On any init error the device is removed from the bus again. Configuration is passed in by the application (ADR-012).
 - `app_i2c_get_bus()` so sensor drivers can attach to the bus owned by `app_i2c`.
+- BMP280 calibration readout: `bmp280_init()` reads the 24-byte trimming block (0x88–0x9F) in one burst, decodes the
+  little-endian values explicitly (no `memcpy` onto the struct; signed values converted without implementation-defined
+  casts), rejects a block with `dig_T1` or `dig_P1` equal to 0 (`ESP_ERR_INVALID_RESPONSE`) and logs the coefficients once.
 
 ### Changed
 

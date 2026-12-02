@@ -28,7 +28,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 2 | On-board LED + BOOT button with debounce | Done, tested on board |
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
-| 5 | BMP280 driver | In progress (chip ID check done) |
+| 5 | BMP280 driver | In progress (chip ID check and calibration readout done) |
 | 6 | MPU6050 driver | Planned |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
@@ -40,7 +40,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | Part | Notes | Status |
 |---|---|---|
 | ESP32-C3 SuperMini (ESP32-C3FN4, rev v0.4, 4 MB flash) | Console on internal USB-Serial/JTAG | In use |
-| BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58 verified |
+| BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58 and calibration readout verified |
 | MPU6050 module (GY-521) | 3-axis accelerometer + gyroscope | Connected, I²C 0x68 (found by scan) |
 | 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot | Not connected yet |
 
@@ -127,6 +127,8 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | BMP280 SDA wire removed → only 0x68 found (`found=1`), heartbeat continues | Pass (on board) |
 | BMP280 driver init → `bmp280: init: chip_id=0x58 addr=0x76` | Pass (on board) |
 | BMP280 SDA wire removed → `init: chip id read failed addr=0x76 (err=ESP_ERR_INVALID_RESPONSE/0x108)`, device removed from the bus, heartbeat continues | Pass (on board) |
+| BMP280 calibration readout → `calib t1=28500 t2=26201 t3=50`, `calib p1=36753 p2=-10581 … p9=6000`: `dig_T1`/`dig_P1` non-zero, negative values decoded with correct sign. Field mapping is confirmed only once compensation gives plausible °C/hPa (next task) | Partial (on board) |
+| Calibration read fails after a good chip ID, or `dig_T1`/`dig_P1` = 0 | Not tested (planned as host test with a mocked `read_regs()`) |
 | SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
@@ -141,6 +143,8 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 |---|---|---|---|---|
 | Step 3 (`4fa4edb`) | 72 092 B | 33 524 B | 49 983 B of 321 296 B | 151 283 B |
 | Step 4 (I²C scan, local build) | 85 758 B | 37 812 B | 51 755 B of 321 296 B (16.11 %) | not recorded |
+| Step 5 task 1 (BMP280 chip ID, local build) | 89 196 B | 39 020 B | 51 763 B of 321 296 B (16.11 %) | not recorded |
+| Step 5 task 2 (BMP280 calibration, local build) | 89 716 B | 39 220 B | 51 787 B of 321 296 B (16.12 %) | 176 303 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -167,11 +171,11 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   confirmed yet.
 - An overrun of the 10 ms loop period is not detected (the return value of `vTaskDelayUntil` is
   ignored). Deadline-miss counting is planned for Level 2.
-- Sensor readings are not implemented yet: the BMP280 driver only verifies the chip ID so far.
+- Sensor readings are not implemented yet: the BMP280 driver verifies the chip ID and reads the calibration data so far.
 
 ## Future work
 
-Steps 5–10 above. Next: BMP280 calibration data and temperature/pressure readout.
+Steps 5–10 above. Next: BMP280 measurement mode, raw readout and temperature/pressure compensation.
 
 ## License
 
