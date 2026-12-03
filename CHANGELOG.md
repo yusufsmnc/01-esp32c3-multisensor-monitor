@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (MISRA C Rule 10.1, CERT INT34-C). `bmp280_compensate()` wraps it with `esp_err_t` checks; the main loop logs
   `sample temp_centi_c=… press_pa=…` with the raw values.
 - `pc_tools/bmp280_crosscheck.py`: recomputes logged samples with the datasheet's floating-point formula.
+- Unit tests for the BMP280 compensation in QEMU (`test/bmp280_compensate_qemu/`, ADR-016): a separate ESP-IDF app
+  with Unity, UART0 console, built from the firmware's own `bmp280` component. Six tests (board sample, raw range ends,
+  int32-overflow calibration, negative pressure, zero divisor) pass in QEMU.
 
 ### Changed
 

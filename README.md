@@ -140,9 +140,33 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
-There are no automated unit tests yet. The compensation code (`components/bmp280/bmp280_compensate.c`) is pure C
-without ESP-IDF headers so it can be host-tested; no host compiler is set up yet, so it is checked on the board with
-`pc_tools/bmp280_crosscheck.py` (usage in the script header).
+### Unit tests (QEMU, no board needed)
+
+`test/bmp280_compensate_qemu/` is a separate ESP-IDF app with Unity tests for the pure-C compensation
+(`components/bmp280/bmp280_compensate.c`). It builds the firmware's own `bmp280` component with the same RISC-V
+toolchain and runs in Espressif's QEMU `esp32c3` machine (ADR-016, `docs/adr/`). Its console is UART0, because QEMU
+does not show the firmware's USB-Serial/JTAG console.
+
+```sh
+cd test/bmp280_compensate_qemu
+idf.py qemu          # quit: Ctrl+A, then X
+```
+
+Expected values are the datasheet integer formula (3.11.3) evaluated in Python with unbounded integers, not values
+copied from the firmware.
+
+| Test | Result |
+|---|---|
+| Board sample (`adc_t=533904 adc_p=397344`, board calibration) → `t_fine=124599`, 24.34 °C, Q24.8 `22873965` (89 351.43 Pa); the double formula (appendix 8.1) gives 24.336 °C / 89 351.46 Pa | Pass (QEMU) |
+| Raw temperature at both range ends (0, 0xFFFFF) | Pass (QEMU) |
+| Calibration that overflows the datasheet's int32 temperature code (`dig_T1=0`, `dig_T2=dig_T3=32767`, `adc_t=0xFFFFF`: products up to 4 294 836 225) → exact result with int64 intermediates | Pass (QEMU) |
+| Pressure at `adc_p=0` (largest value, still fits `uint32_t`) | Pass (QEMU) |
+| Pressure result negative (`adc_p=0xFFFFF`) → 0, not a wrapped value | Pass (QEMU) |
+| `dig_P1=0` (zero divisor) → 0 | Pass (QEMU) |
+| Pressure above `UINT32_MAX` → 0 | Not tested: no input found that reaches it without overflowing int64 first (open, ADR-016) |
+
+Result 2026-12-03: `6 Tests 0 Failures 0 Ignored`. Not run in CI yet; coverage not measured. Board-level checks of
+the same code use `pc_tools/bmp280_crosscheck.py` (usage in the script header).
 
 ## Measurements
 
@@ -189,14 +213,15 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   confirmed yet.
 - An overrun of the 10 ms loop period is not detected (the return value of `vTaskDelayUntil` is
   ignored). Deadline-miss counting is planned for Level 2.
-- Sensor readings are raw only: the BMP280 driver returns uncompensated 20-bit ADC values; conversion to °C/hPa is the next task.
+- The pressure guard for results above `UINT32_MAX` is only reachable after an int64 overflow in the compensation
+  formula (found by the QEMU tests, ADR-016); a fix is pending.
 - A BMP280 read error drops the measurement and the next heartbeat starts a new one; there is no re-init or
   DEGRADED mode yet (Step 8, deviation DEV-004). Not tested on board: the read-timeout path (`ESP_ERR_NOT_FINISHED`
   for 30 ms) and a disconnect between start and read.
 
 ## Future work
 
-Steps 5–10 above. Next: BMP280 temperature/pressure compensation (datasheet 3.11.3) with host-based tests.
+Steps 5–10 above. Next: close Step 5 (requirements in `docs/SRS.md`, unit tests in CI).
 
 ## License
 
