@@ -60,7 +60,9 @@ int32_t bmp280_comp_temperature(const bmp280_calib_t *calib, int32_t adc_t, int3
  * @param[in] t_fine From bmp280_comp_temperature() of the SAME measurement (same burst read).
  * @return Pressure in Pa, unsigned Q24.8 (24 integer + 8 fraction bits; datasheet example:
  *         24674867 / 256 = 96386.2 Pa),
- *         or 0 if the formula's divisor is 0 (only possible with bad calibration data; datasheet guards it).
+ *         or 0 if there is no valid pressure: the formula's divisor is 0 (datasheet guard), an intermediate
+ *         product would overflow int64_t, or the result is negative. All of these need corrupted calibration or
+ *         raw data; the result never exceeds 1 644 691 440 (about 6.4e6 Pa), see bmp280_compensate.c.
  */
 uint32_t bmp280_comp_pressure(const bmp280_calib_t *calib, int32_t adc_p, int32_t t_fine);
 

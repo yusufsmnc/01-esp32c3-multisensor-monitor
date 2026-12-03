@@ -7,8 +7,8 @@
  * division), so they are free of the int32 overflow the datasheet code can hit. For the board sample they also
  * agree with the datasheet double formula (appendix 8.1, pc_tools/bmp280_crosscheck.py) within 0.004 degC / 0.04 Pa.
  *
- * Not tested: the upper guard of bmp280_comp_pressure() (result > UINT32_MAX). No input was found that reaches it
- * without first overflowing int64 in the formula (search 2026-12-03, ADR-016).
+ * The former run-time check "result > UINT32_MAX" was unreachable without int64 overflow (ADR-016); it is replaced
+ * by overflow guards (tested below) and a _Static_assert on the result bound (ADR-017).
  */
 #include <stdint.h>
 
@@ -45,8 +45,12 @@ static const bmp280_calib_t s_board_calib = {
 #define ADC_MAX ((int32_t)0xFFFFF)
 
 /* Unity calls these around every test; nothing to prepare yet. */
-void setUp(void) {}
-void tearDown(void) {}
+void setUp(void)
+{
+}
+void tearDown(void)
+{
+}
 
 static void test_board_sample_matches_datasheet_integer_reference(void)
 {
@@ -112,6 +116,43 @@ static void test_pressure_zero_divisor_returns_zero(void)
     TEST_ASSERT_EQUAL_UINT32(0U, bmp280_comp_pressure(&calib, BOARD_ADC_P, EXPECTED_T_FINE));
 }
 
+/*
+ * Overflow guards of bmp280_comp_pressure() (ADR-017). Each input was chosen with a Python model of the guarded
+ * algorithm so that it is stopped by the named guard and by no earlier one. Without the guard each case is signed
+ * int64 overflow (undefined behaviour), so a plausible-looking value could come out.
+ */
+#define T_FINE_MIN ((int32_t)-4194224) /* smallest t_fine bmp280_comp_temperature() can produce */
+
+/* Guard 1: ((1 << 47) + var1) * dig_P1 > INT64_MAX. */
+static void test_pressure_guard_p1_product_overflow_returns_zero(void)
+{
+    bmp280_calib_t calib = s_board_calib;
+    calib.dig_p1 = 65535U;
+    calib.dig_p3 = 32767;
+
+    TEST_ASSERT_EQUAL_UINT32(0U, bmp280_comp_pressure(&calib, BOARD_ADC_P, T_FINE_MIN));
+}
+
+/* Guard 2: ((p << 31) - var2) * 3125 > INT64_MAX (var2 strongly negative through dig_P6). */
+static void test_pressure_guard_numerator_overflow_returns_zero(void)
+{
+    bmp280_calib_t calib = s_board_calib;
+    calib.dig_p2 = 0;
+    calib.dig_p3 = 0;
+    calib.dig_p6 = -32768;
+
+    TEST_ASSERT_EQUAL_UINT32(0U, bmp280_comp_pressure(&calib, ADC_MIN, T_FINE_MIN));
+}
+
+/* Guard 3: tiny divisor (dig_P1 = 1) makes |p| >= 2^37 after the division. */
+static void test_pressure_guard_quotient_limit_returns_zero(void)
+{
+    bmp280_calib_t calib = s_board_calib;
+    calib.dig_p1 = 1U;
+
+    TEST_ASSERT_EQUAL_UINT32(0U, bmp280_comp_pressure(&calib, ADC_MIN, EXPECTED_T_FINE));
+}
+
 void app_main(void)
 {
     UNITY_BEGIN();
@@ -121,5 +162,8 @@ void app_main(void)
     RUN_TEST(test_pressure_raw_min_matches_reference);
     RUN_TEST(test_pressure_negative_result_returns_zero);
     RUN_TEST(test_pressure_zero_divisor_returns_zero);
+    RUN_TEST(test_pressure_guard_p1_product_overflow_returns_zero);
+    RUN_TEST(test_pressure_guard_numerator_overflow_returns_zero);
+    RUN_TEST(test_pressure_guard_quotient_limit_returns_zero);
     (void)UNITY_END();
 }
