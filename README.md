@@ -204,6 +204,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   fails CI.
 - Cppcheck on project sources, plus a subset of MISRA C:2012 checked with the Cppcheck addon.
   This is not a MISRA compliance claim; deviations are listed in [docs/deviations.md](docs/deviations.md).
+- Requirements, verification method and status per requirement: [docs/SRS.md](docs/SRS.md) (Step 5 so far).
 - Coding rules: [docs/coding-standard.md](docs/coding-standard.md). Contribution and commit rules:
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -219,7 +220,8 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 5–10 above. Next: close Step 5 (requirements in `docs/SRS.md`, unit tests in CI).
+Steps 5–10 above. Next: close Step 5 (traceability tags for `docs/SRS.md` in code and tests). Running the QEMU unit tests in CI is
+postponed.
 
 ## License
 
