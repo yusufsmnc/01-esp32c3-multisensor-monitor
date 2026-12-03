@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BMP280 pressure overflow guards (ADR-017): checked int64 multiplication for the two products that can overflow,
   quotient limit `|p| < 2^37`, result bound proven with `_Static_assert`; each guard returns 0. Three QEMU tests.
   The unreachable `p <= UINT32_MAX` run-time check is removed.
+- Software requirements specification `docs/SRS.md` (first draft, BMP280 scope): 18 requirements with
+  verification method (IADT), evidence and status; 8 verified, 6 partial, 4 inspection only.
+
 ### Changed
 
 - `bmp280_calib_t` and `bmp280_raw_t` moved to `bmp280_compensate.h` (included by `bmp280.h`).

@@ -1,0 +1,92 @@
+# Software Requirements Specification (SRS)
+
+Project: ESP32-C3 multi-sensor monitor (Level 1) · Document status: draft, covers Step 5 (BMP280) only.
+
+## 1. Purpose and scope
+
+This document lists what the firmware **shall** do, how each requirement is verified, and where it is implemented.
+It is written after the code for Steps 0–5, so it records the behaviour as built and makes the verification gaps
+visible. New features get their requirements here **before** they are implemented.
+
+| Area | Prefix | Status in this revision |
+|---|---|---|
+| BMP280 driver (`components/bmp280/`) | `SRS-BMP` | Section 3 |
+| Application integration (`main/`) | `SRS-APP` | Section 4 (BMP280 part only) |
+| Non-functional | `SRS-NFR` | Section 5 |
+| GPIO (LED, button), log format, I²C bus scan (Steps 2–4) | `SRS-GPIO`, `SRS-LOG`, `SRS-I2C` | Not written yet (planned) |
+| MPU-6050, LCD, system modes (Steps 6–8) | — | Written before implementation |
+
+## 2. Conventions
+
+- **ID:** `SRS-<area>-NNN`. IDs are never reused or renumbered; a dropped requirement stays in the table as
+  *Withdrawn*, so old test reports and commit messages keep pointing at the right text.
+- **Wording:** "shall" = mandatory. One requirement states one verifiable behaviour.
+- **Verification methods (IADT):**
+  **T** test (automated: QEMU + Unity, `test/`), **D** demonstration (on the board, log evidence),
+  **A** analysis (worst-case range or overflow analysis, documented in an ADR or source comment),
+  **I** inspection (code review against the requirement).
+- **Status:**
+  **Verified** = every branch of the requirement has T or D evidence (A where a test is impossible);
+  **Partial** = some branches have T/D evidence, the rest inspection only;
+  **Inspection only** = no test or board evidence yet.
+- **Evidence:** QEMU tests are named by their function in
+  `test/bmp280_compensate_qemu/main/test_bmp280_compensate.c` (all 9 pass, 2026-12-03). Board evidence is the
+  matching row of the README "Test results" table, with its date.
+- **Traceability tags** (planned, next change): `/* Implements: SRS-xxx-NNN */` at the implementing function and
+  `/* Verifies: SRS-xxx-NNN */` at each test, so the tables below can be checked with `grep`.
+- **References:** Bosch BMP280 datasheet BST-BMP280-DS001 rev. 1.26 ("DS"), ADRs in `docs/adr/`,
+  deviations in [deviations.md](deviations.md).
+
+## 3. BMP280 driver (`components/bmp280/`)
+
+| ID | Requirement | Implemented in | Method | Evidence | Status |
+|---|---|---|---|---|---|
+| SRS-BMP-001 | `bmp280_init()` shall read the chip ID register (0xD0) and accept only 0x58 (BMP280). Any other value shall return `ESP_ERR_NOT_SUPPORTED`; 0x60 (BME280) shall be logged as such. | `bmp280_init()` | D, I | D: `init: chip_id=0x58 addr=0x76` (2026-12-02). Other IDs: no BME280 or other part available | Partial |
+| SRS-BMP-002 | `bmp280_init()` shall read the calibration block 0x88–0x9F in one burst and decode it LSB first (DS 3.11.2). If `dig_T1` or `dig_P1` is 0, it shall return `ESP_ERR_INVALID_RESPONSE`. | `read_calib()`, `le_u16()`, `le_s16()` | D, I | D: `calib t1=28500 … p9=6000`, signed values decoded with correct sign, layout checked against DS table 17 (2026-12-02); confirmed by the compensation cross-check (SRS-BMP-010). Zero path: not tested | Partial |
+| SRS-BMP-003 | `bmp280_init()` shall write `ctrl_meas` = 0x24 (temperature x1, pressure x1, sleep) **before** `config` = 0x00 (filter off), read both back, and return `ESP_ERR_INVALID_RESPONSE` on a mismatch (ADR-013). | `configure()` | D | D: `configured ctrl_meas=0x24 config=0x00 mode=sleep` (2026-12-02), also after a reset with the sensor left in normal mode (0x27 / 0xC0) | Verified |
+| SRS-BMP-004 | On any `bmp280_init()` error, the sensor shall be left detached: device removed from the bus and no usable handle (`dev == NULL`). | `bmp280_init()` | D, I | D: SDA removed → `init: chip id read failed … (err=ESP_ERR_INVALID_RESPONSE/0x108)`, device removed (2026-12-02). Other error points (calibration, configure): inspection only | Partial |
+| SRS-BMP-005 | Every public function shall return `ESP_ERR_INVALID_ARG` for a NULL pointer, and every function after init shall return `ESP_ERR_INVALID_STATE` when the sensor is not initialised. | all public functions | I | — | Inspection only |
+| SRS-BMP-006 | Every I²C transfer shall be bounded by the caller's `timeout_ms`. | `read_regs()`, `write_reg()` | I | Stuck-bus (SDA to GND) test done for the bus scan only (Step 4), not for the driver | Inspection only |
+| SRS-BMP-007 | `bmp280_start_measurement()` shall start one forced-mode measurement by writing `ctrl_meas` = 0x25 (oversampling fields included) and return without waiting for the conversion. | `bmp280_start_measurement()` | D, I | D: first read ~11 ms after the start already finds the result, `tries=1` in every sample (2026-12-02) | Verified |
+| SRS-BMP-008 | `bmp280_read_raw()` shall return `ESP_ERR_NOT_FINISHED` until `ctrl_meas` mode = sleep and `status.measuring` = 0, then read 0xF7–0xFC in one burst so both values come from the same conversion (DS 3.9). | `bmp280_read_raw()` | D, I | D: completion path, 8/8 samples (2026-12-02). `ESP_ERR_NOT_FINISHED` branch: never observed on the board | Partial |
+| SRS-BMP-009 | `bmp280_read_raw()` shall return `ESP_ERR_INVALID_RESPONSE` if the oversampling fields of `ctrl_meas` no longer hold x1/x1 (sensor reset or bus fault). | `bmp280_read_raw()` | I | Sensor power loss (VCC disconnect) not tried | Inspection only |
+| SRS-BMP-010 | Temperature compensation shall implement DS 3.11.3 in integer arithmetic with result in 0.01 °C, without signed overflow for any 20-bit raw value and any 16-bit calibration (ADR-015). | `bmp280_comp_temperature()` | T, D, A | T: `test_board_sample_matches_datasheet_integer_reference`, `test_temperature_raw_range_ends_match_reference`, `test_temperature_worst_case_calibration_does_not_overflow`. D: 18/18 samples match the DS floating-point formula within 0.0039 °C (`pc_tools/bmp280_crosscheck.py`, 2026-12-03). A: range comments in the source | Verified |
+| SRS-BMP-011 | Pressure compensation shall implement DS 3.11.3 in 64-bit integer arithmetic with result in Pa, unsigned Q24.8, without signed overflow. A zero divisor, a product that would overflow, or a negative result shall give 0, which `bmp280_compensate()` returns as `ESP_ERR_INVALID_RESPONSE` (ADR-017). | `bmp280_comp_pressure()`, `bmp280_compensate()` | T, D, A | T: `test_pressure_raw_min_matches_reference`, `test_pressure_negative_result_returns_zero`, `test_pressure_zero_divisor_returns_zero`, `test_pressure_guard_p1_product_overflow_returns_zero`, `test_pressure_guard_numerator_overflow_returns_zero`, `test_pressure_guard_quotient_limit_returns_zero`. D: 18/18 within 0.86 Pa (2026-12-03). A: ADR-017, `_Static_assert` on the result bound. Not tested: the `ESP_ERR_INVALID_RESPONSE` mapping in `bmp280_compensate()` | Partial |
+| SRS-BMP-012 | The driver shall take bus, address, clock and timeout from the caller (`bmp280_config_t`) and shall not depend on `app_config.h` (ADR-012). | `bmp280.h` | I | `REQUIRES esp_driver_i2c` only; the QEMU test app builds the component without `main/` | Verified |
+
+## 4. Application integration (`main/`)
+
+| ID | Requirement | Implemented in | Method | Evidence | Status |
+|---|---|---|---|---|---|
+| SRS-APP-001 | The application shall start one BMP280 forced measurement per heartbeat (`APP_HEARTBEAT_PERIOD_MS`, 1 s) unless the previous one is still pending. | `bmp_start()`, `app_main()` | D, I | D: one sample per second in the log (2026-12-02/03). The sample period has not been measured (Step 10) | Partial |
+| SRS-APP-002 | The application shall poll a pending measurement every main-loop cycle (10 ms) and abandon it once `APP_BMP280_READ_TIMEOUT_US` (30 ms) have passed since the start, logging a warning with `tries` and `wait_us`. | `bmp_poll()` | I | Timeout path not tested (README "Known issues") | Inspection only |
+| SRS-APP-003 | A BMP280 init failure or a measurement error shall not stop the main loop; the heartbeat shall continue. | `app_main()`, `bmp_start()`, `bmp_poll()` | D | D: SDA removed at boot and while running → error logged, heartbeat continues, samples resume after reconnect without re-init (2026-12-02) | Verified |
+| SRS-APP-004 | Each successful measurement shall be logged as integers: `temp_centi_c`, `press_pa`, `adc_t`, `adc_p`, `tries`, `wait_us`. | `bmp_poll()` | D | D: `sample temp_centi_c=2393 press_pa=89304 adc_t=532592 adc_p=397264 …` (2026-12-03); the cross-check tool parses this line | Verified |
+
+Known limitation: a failed measurement is dropped without retry or re-init, and there is no DEGRADED mode yet
+(deviation DEV-004, closed by Step 8).
+
+## 5. Non-functional requirements
+
+| ID | Requirement | Implemented in | Method | Evidence | Status |
+|---|---|---|---|---|---|
+| SRS-NFR-001 | The measurement path (driver, compensation, logging) shall use no floating-point arithmetic. The ESP32-C3 has no FPU. | `components/bmp280/`, `main/main.c` | I, A | `-Wdouble-promotion` in `main`, `bmp280` and the test app; CI fails on any warning in project code | Verified |
+| SRS-NFR-002 | Project code shall not allocate heap memory after init. The ESP-IDF I²C allocations at boot are the only exception (deviation DEV-003). | `components/bmp280/`, `main/` | I | DEV-003 review of `i2c_master.c`: register transfers do not allocate | Verified |
+
+## 6. Verification summary
+
+| Status | Count | IDs |
+|---|---|---|
+| Verified | 8 | BMP-003, BMP-007, BMP-010, BMP-012, APP-003, APP-004, NFR-001, NFR-002 |
+| Partial | 6 | BMP-001, BMP-002, BMP-004, BMP-008, BMP-011, APP-001 |
+| Inspection only | 4 | BMP-005, BMP-006, BMP-009, APP-002 |
+
+Planned to close the gaps: argument and state checks (BMP-005) and the error mapping of `bmp280_compensate()`
+(BMP-011) need a host-side I²C mock; the timeout, reset and stuck-bus paths (BMP-006, BMP-008, BMP-009, APP-002)
+are board tests for Step 8 (sensor disconnect scenario).
+
+## 7. Revision history
+
+| Date | Change |
+|---|---|
+| 2026-12-03 | First draft: BMP280 driver, its application integration, two non-functional requirements. |
