@@ -25,6 +25,10 @@
  */
 #define PRESS_P_ABS_LIMIT ((int64_t)137438953472) /* 2^37 */
 
+/* INT64_MIN, derived from INT64_MAX. The toolchain defines INT64_MIN via the compiler-internal __INT64_MAX__;
+ * Cppcheck's MISRA addon then reports an unsigned constant (Rule 7.2, CI 2026-12-03) for the same value. */
+#define S64_MIN ((-INT64_MAX) - 1)
+
 /*
  * With |p| < 2^37 the final result is at most (2^37 + 2^38 + 2^33) / 2^8 + 32767 * 16 = 1 644 691 440, below
  * UINT32_MAX, so no run-time upper-range check is needed (it would be unreachable code, MISRA C Rule 2.1).
@@ -97,9 +101,9 @@ static bool mul_s64_checked(int64_t a, int64_t b, int64_t *product)
 {
     bool fits;
     if (a > 0) {
-        fits = (b > 0) ? (a <= (INT64_MAX / b)) : (b >= (INT64_MIN / a));
+        fits = (b > 0) ? (a <= (INT64_MAX / b)) : (b >= (S64_MIN / a));
     } else if (a < 0) {
-        fits = (b > 0) ? (a >= (INT64_MIN / b)) : (b >= (INT64_MAX / a));
+        fits = (b > 0) ? (a >= (S64_MIN / b)) : (b >= (INT64_MAX / a));
     } else {
         fits = true; /* 0 * b */
     }
