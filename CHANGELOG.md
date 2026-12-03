@@ -30,8 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Independent review record `docs/reviews/2026-12-02-bmp280-raw-read.md`; temporary deviation DEV-004 (measurement
   state in flags, no degraded mode until Step 8); DEV-003 now names `i2c_master_transmit()`.
 
+- BMP280 compensation (datasheet 3.11.3) in a pure C module `bmp280_compensate.c` (no ESP-IDF headers, host-testable):
+  temperature in 0.01 °C with 64-bit intermediates (the datasheet's int32 products can overflow for some calibration
+  values), pressure in Pa as Q24.8 with 64-bit arithmetic; a result outside `uint32_t` is returned as 0 instead of being
+  truncated. Signed shifts of the reference code replaced by `asr*`/`lsl*` helpers that shift only unsigned values
+  (MISRA C Rule 10.1, CERT INT34-C). `bmp280_compensate()` wraps it with `esp_err_t` checks; the main loop logs
+  `sample temp_centi_c=… press_pa=…` with the raw values.
+- `pc_tools/bmp280_crosscheck.py`: recomputes logged samples with the datasheet's floating-point formula.
+
 ### Changed
 
+- `bmp280_calib_t` and `bmp280_raw_t` moved to `bmp280_compensate.h` (included by `bmp280.h`).
 - Deviation DEV-003 extended to `i2c_master_bus_add_device()` (init-time heap use).
 
 ## [0.3.0] - 2026-11-29

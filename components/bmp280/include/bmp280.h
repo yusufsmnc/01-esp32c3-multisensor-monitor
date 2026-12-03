@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 
+#include "bmp280_compensate.h"
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 
@@ -28,35 +29,6 @@ typedef struct {
     uint32_t scl_speed_hz;       /**< SCL clock for this device. */
     int32_t timeout_ms;          /**< Timeout of one I2C transfer. */
 } bmp280_config_t;
-
-/**
- * Factory trimming parameters (datasheet 3.11.2), read once at init from registers 0x88..0x9F.
- * Each value is 16 bits, stored LSB first. Field names map to the datasheet names (dig_t1 = dig_T1).
- */
-typedef struct {
-    uint16_t dig_t1; /**< 0x88/0x89, unsigned. */
-    int16_t dig_t2;  /**< 0x8A/0x8B, signed. */
-    int16_t dig_t3;  /**< 0x8C/0x8D, signed. */
-    uint16_t dig_p1; /**< 0x8E/0x8F, unsigned; divisor in the pressure formula, never 0 on a good part. */
-    int16_t dig_p2;  /**< 0x90/0x91, signed. */
-    int16_t dig_p3;  /**< 0x92/0x93, signed. */
-    int16_t dig_p4;  /**< 0x94/0x95, signed. */
-    int16_t dig_p5;  /**< 0x96/0x97, signed. */
-    int16_t dig_p6;  /**< 0x98/0x99, signed. */
-    int16_t dig_p7;  /**< 0x9A/0x9B, signed. */
-    int16_t dig_p8;  /**< 0x9C/0x9D, signed. */
-    int16_t dig_p9;  /**< 0x9E/0x9F, signed. */
-} bmp280_calib_t;
-
-/**
- * Raw (uncompensated) ADC outputs of one measurement, right-aligned 20-bit values (datasheet 3.9, tables 24-25).
- * Unsigned on the wire; stored as int32_t because the compensation formula (datasheet 3.11.3, task 3c) does
- * signed arithmetic on them, and 20 bits fit either way.
- */
-typedef struct {
-    int32_t adc_t; /**< ut[19:0] from 0xFA..0xFC. */
-    int32_t adc_p; /**< up[19:0] from 0xF7..0xF9. */
-} bmp280_raw_t;
 
 /** Driver instance. Owned by the caller (static storage); fields are private to bmp280.c. */
 typedef struct {
@@ -114,5 +86,28 @@ esp_err_t bmp280_start_measurement(const bmp280_t *sensor);
  *         or the I2C driver error.
  */
 esp_err_t bmp280_read_raw(const bmp280_t *sensor, bmp280_raw_t *raw);
+
+/** Fraction bits of bmp280_measurement_t.press_q24_8_pa: (value >> BMP280_PRESS_FRAC_BITS) = whole Pa. */
+#define BMP280_PRESS_FRAC_BITS (8U)
+
+/** Compensated result of one measurement (datasheet 3.11.3). Integers only: no float on the hot path. */
+typedef struct {
+    int32_t temp_centi_c;    /**< Temperature in 0.01 degC (2512 = 25.12 degC). */
+    uint32_t press_q24_8_pa; /**< Pressure in Pa, unsigned Q24.8 (value / 256 = Pa). */
+} bmp280_measurement_t;
+
+/**
+ * @brief Convert a raw measurement into temperature and pressure with the calibration data read at init.
+ *
+ * No I2C access, no blocking: pure computation (bmp280_compensate.h). Temperature is computed first because the
+ * pressure formula needs its t_fine, so both values must come from the same bmp280_read_raw() result.
+ *
+ * @param[in]  sensor Instance initialised by bmp280_init() (its calibration data is used).
+ * @param[in]  raw    Result of bmp280_read_raw().
+ * @param[out] out    Compensated values; written only on ESP_OK.
+ * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, ESP_ERR_INVALID_STATE if the sensor is not initialised,
+ *         ESP_ERR_INVALID_RESPONSE if the pressure formula could not produce a value (returned 0).
+ */
+esp_err_t bmp280_compensate(const bmp280_t *sensor, const bmp280_raw_t *raw, bmp280_measurement_t *out);
 
 #endif /* BMP280_H */

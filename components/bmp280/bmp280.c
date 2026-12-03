@@ -1,7 +1,7 @@
 /**
  * @file bmp280.c
  * @brief BMP280 driver: device attach, chip ID check (Step 5, task 1), calibration readout (task 2),
- *        measurement settings (task 3a) and forced-mode raw readout (task 3b).
+ *        measurement settings (task 3a), forced-mode raw readout (task 3b) and the compensation wrapper (task 3c).
  */
 #include "bmp280.h"
 
@@ -378,6 +378,32 @@ esp_err_t bmp280_read_raw(const bmp280_t *sensor, bmp280_raw_t *raw)
                 raw->adc_p = decode_20bit(&data[0]);
                 raw->adc_t = decode_20bit(&data[3]);
             }
+        }
+    }
+
+    return err;
+}
+
+/* Implements: compensation of one raw measurement (Step 5 task 3c, datasheet 3.11.3). */
+esp_err_t bmp280_compensate(const bmp280_t *sensor, const bmp280_raw_t *raw, bmp280_measurement_t *out)
+{
+    esp_err_t err;
+
+    if ((sensor == NULL) || (raw == NULL) || (out == NULL)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (sensor->dev == NULL) {
+        err = ESP_ERR_INVALID_STATE; /* No init, so no valid calibration data. */
+    } else {
+        int32_t t_fine = 0;
+        const int32_t temp = bmp280_comp_temperature(&sensor->calib, raw->adc_t, &t_fine);
+        const uint32_t press = bmp280_comp_pressure(&sensor->calib, raw->adc_p, t_fine);
+
+        if (press == 0U) {
+            err = ESP_ERR_INVALID_RESPONSE; /* Divisor 0 or out-of-range result: no valid pressure. */
+        } else {
+            out->temp_centi_c = temp;
+            out->press_q24_8_pa = press;
+            err = ESP_OK;
         }
     }
 

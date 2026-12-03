@@ -28,7 +28,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 2 | On-board LED + BOOT button with debounce | Done, tested on board |
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
-| 5 | BMP280 driver | In progress (chip ID check, calibration readout, measurement settings and raw forced-mode readout done) |
+| 5 | BMP280 driver | In progress (chip ID check, calibration readout, measurement settings, raw forced-mode readout and fixed-point compensation done) |
 | 6 | MPU6050 driver | Planned |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
@@ -40,7 +40,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | Part | Notes | Status |
 |---|---|---|
 | ESP32-C3 SuperMini (ESP32-C3FN4, rev v0.4, 4 MB flash) | Console on internal USB-Serial/JTAG | In use |
-| BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58, calibration readout, settings write-verify and raw forced-mode readout verified |
+| BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58, calibration readout, settings write-verify, raw forced-mode readout and compensated °C/hPa verified |
 | MPU6050 module (GY-521) | 3-axis accelerometer + gyroscope | Connected, I²C 0x68 (found by scan) |
 | 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot | Not connected yet |
 
@@ -64,6 +64,8 @@ flowchart LR
     main --> btn["app_button<br/>GPIO9 input, debounce"]
     main --> i2c["app_i2c<br/>I²C master GPIO6/7, boot scan"]
     main --> log["ESP_LOGx<br/>USB-Serial/JTAG console"]
+    main --> bmp["components/bmp280<br/>driver (I²C) + compensate (pure C)"]
+    bmp -.->|bus handle| i2c
     cfg["app_config.h<br/>pins, periods"] -.-> main
     cfg -.-> led
     cfg -.-> btn
@@ -127,18 +129,20 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | BMP280 SDA wire removed → only 0x68 found (`found=1`), heartbeat continues | Pass (on board) |
 | BMP280 driver init → `bmp280: init: chip_id=0x58 addr=0x76` | Pass (on board) |
 | BMP280 SDA wire removed → `init: chip id read failed addr=0x76 (err=ESP_ERR_INVALID_RESPONSE/0x108)`, device removed from the bus, heartbeat continues | Pass (on board) |
-| BMP280 calibration readout → `calib t1=28500 t2=26201 t3=50`, `calib p1=36753 p2=-10581 … p9=6000`: `dig_T1`/`dig_P1` non-zero, negative values decoded with correct sign; register layout checked against datasheet table 17. Values are confirmed only once compensation gives plausible °C/hPa (next task) | Partial (on board) |
+| BMP280 calibration readout → `calib t1=28500 t2=26201 t3=50`, `calib p1=36753 p2=-10581 … p9=6000`: `dig_T1`/`dig_P1` non-zero, negative values decoded with correct sign; register layout checked against datasheet table 17. Confirmed by task 3c: compensation with these values gives plausible °C/hPa and matches the datasheet's floating-point formula | Pass (on board) |
 | BMP280 settings (ADR-013) → `configured ctrl_meas=0x24 config=0x00 mode=sleep` (values read back and compared) | Pass (on board) |
 | BMP280 forced measurement, started with the heartbeat and read in the next 10 ms loop → `raw adc_t=536416 adc_p=397904 tries=1 wait_us=11073`: done at the first read in every sample (`tries=1`), values in 20-bit range, all multiples of 16 as expected for x1 oversampling (16-bit resolution). Re-tested after the review fixes (R-01/R-02): `raw adc_t=533904 adc_p=397344 tries=1 wait_us=11182`, 8/8 samples `tries=1`, wait 11.13–11.18 ms, so the ctrl_meas mode bits do read back 00 (sleep) after a forced conversion | Pass (on board) |
 | BMP280 SDA wire removed while running (twice, several seconds each) → `bmp280: start failed (err=ESP_ERR_INVALID_RESPONSE/0x108)` once per second, heartbeat continues; after reconnecting, `raw …` lines resume without re-init | Pass (on board) |
 | Sensor left in normal mode by a previous firmware (`ctrl_meas=0x27 config=0xc0`, temporary test build) → after ESP32 reset `configured ctrl_meas=0x24 config=0x00` | Pass (on board) |
 | Settings read back differently → `init: configure failed (err=ESP_ERR_INVALID_RESPONSE)`; `config` write during an active conversion | Not tested |
 | Calibration read fails after a good chip ID, or `dig_T1`/`dig_P1` = 0 | Not tested (planned as host test with a mocked `read_regs()`) |
+| BMP280 compensation (task 3c) → `sample temp_centi_c=2393 press_pa=89304 adc_t=532592 adc_p=397264`: recomputed from the same raw values and calibration with the datasheet's floating-point formula (appendix 8.1) by `pc_tools/bmp280_crosscheck.py`: 18/18 samples within ±0.02 °C / ±2 Pa (max. difference 0.0039 °C, 0.86 Pa). Absolute pressure 893 hPa is plausible for the location (Kayseri, about 1050 m: ~893 hPa in the ISA standard atmosphere); not compared with a reference instrument | Pass (on board) |
 | SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
-There are no automated unit tests yet; host-based tests start with the BMP280 compensation code
-(Step 5).
+There are no automated unit tests yet. The compensation code (`components/bmp280/bmp280_compensate.c`) is pure C
+without ESP-IDF headers so it can be host-tested; no host compiler is set up yet, so it is checked on the board with
+`pc_tools/bmp280_crosscheck.py` (usage in the script header).
 
 ## Measurements
 
@@ -152,6 +156,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Step 5 task 2 (BMP280 calibration, local build) | 89 716 B | 39 220 B | 51 787 B of 321 296 B (16.12 %) | 176 303 B |
 | Step 5 task 3a (BMP280 settings, local build) | 90 508 B | 39 412 B | 51 787 B of 321 296 B (16.12 %) | 177 287 B |
 | Step 5 task 3b (BMP280 raw readout incl. review fixes, local build) | 91 184 B | 39 700 B | 51 811 B of 321 296 B (16.13 %) | 178 251 B |
+| Step 5 task 3c (BMP280 compensation, local build) | 92 358 B | 39 812 B | 51 811 B of 321 296 B (16.13 %) | 179 537 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -159,10 +164,12 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
   events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
   With the I²C scan: 3344 B on the normal path, 3296 B when the scan fails with a timeout.
-  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B.
+  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B. With compensation (task 3c): 3212 B.
 - BMP280 forced measurement: start-to-result time 11.03–11.07 ms (`wait_us`, `esp_timer`, 10 samples on board) =
   one 10 ms loop period plus the status and data reads; the conversion itself (max. 6.4 ms, datasheet table 13)
-  is not measured separately.
+  is not measured separately. Task 3c: 11.12–11.14 ms (18 samples).
+- BMP280 noise at x1/x1, filter off, sensor at rest on the desk (18 samples, task 3c): temperature 23.92–23.94 °C,
+  pressure 89 296–89 310 Pa (14 Pa peak-to-peak).
 - I²C scan duration: the `init` and `done` log lines are about 10 ms apart; the stuck-bus case takes one 50 ms
   probe timeout (log timestamps, not a dedicated measurement). The size increase over Step 3 comes mainly from the
   ESP-IDF I²C master driver (not broken down with a map file).

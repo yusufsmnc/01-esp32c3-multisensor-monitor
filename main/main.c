@@ -1,7 +1,7 @@
 /**
  * @file main.c
  * @brief Level 1 (Steps 1-5): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
- *        BMP280 forced measurement (raw values) once per second.
+ *        BMP280 forced measurement (compensated temperature and pressure) once per second.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -185,10 +185,24 @@ static void bmp_poll(app_bmp_t *bmp)
 
         bmp->tries++;
         if (err == ESP_OK) {
+            bmp280_measurement_t meas = {0};
+            const esp_err_t comp_err = bmp280_compensate(&bmp->dev, &raw, &meas);
+
             bmp->pending = false;
-            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "bmp280: raw adc_t=%" PRId32 " adc_p=%" PRId32 " tries=%" PRIu32 " wait_us=%" PRId64,
-                     raw.adc_t, raw.adc_p, bmp->tries, wait_us);
+            if (comp_err == ESP_OK) {
+                /* Integer log (no float): 0.01 degC and whole Pa (Q24.8 >> 8). Raw values stay in the line so a PC
+                 * tool can recompute the result from the same input (task 3c verification). */
+                const uint32_t press_pa = meas.press_q24_8_pa >> BMP280_PRESS_FRAC_BITS;
+                // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+                ESP_LOGI(TAG,
+                         "bmp280: sample temp_centi_c=%" PRId32 " press_pa=%" PRIu32 " adc_t=%" PRId32 " adc_p=%" PRId32
+                         " tries=%" PRIu32 " wait_us=%" PRId64,
+                         meas.temp_centi_c, press_pa, raw.adc_t, raw.adc_p, bmp->tries, wait_us);
+            } else {
+                // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+                ESP_LOGW(TAG, "bmp280: compensate failed adc_t=%" PRId32 " adc_p=%" PRId32 " (err=%s/0x%x)", raw.adc_t,
+                         raw.adc_p, esp_err_to_name(comp_err), (unsigned)comp_err);
+            }
         } else if ((err == ESP_ERR_NOT_FINISHED) && (wait_us < (int64_t)APP_BMP280_READ_TIMEOUT_US)) {
             /* Still converting: try again in the next loop. */
         } else {
