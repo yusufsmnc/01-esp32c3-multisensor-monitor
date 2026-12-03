@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with Unity, UART0 console, built from the firmware's own `bmp280` component. Six tests (board sample, raw range ends,
   int32-overflow calibration, negative pressure, zero divisor) pass in QEMU.
 
+- BMP280 pressure overflow guards (ADR-017): checked int64 multiplication for the two products that can overflow,
+  quotient limit `|p| < 2^37`, result bound proven with `_Static_assert`; each guard returns 0. Three QEMU tests.
+  The unreachable `p <= UINT32_MAX` run-time check is removed.
 ### Changed
 
 - `bmp280_calib_t` and `bmp280_raw_t` moved to `bmp280_compensate.h` (included by `bmp280.h`).

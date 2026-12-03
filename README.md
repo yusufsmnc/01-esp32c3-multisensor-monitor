@@ -163,9 +163,9 @@ copied from the firmware.
 | Pressure at `adc_p=0` (largest value, still fits `uint32_t`) | Pass (QEMU) |
 | Pressure result negative (`adc_p=0xFFFFF`) → 0, not a wrapped value | Pass (QEMU) |
 | `dig_P1=0` (zero divisor) → 0 | Pass (QEMU) |
-| Pressure above `UINT32_MAX` → 0 | Not tested: no input found that reaches it without overflowing int64 first (open, ADR-016) |
+| Pressure overflow guards (ADR-017): `((1<<47)+var1)*dig_P1` overflow, `(...)*3125` overflow, quotient `|p| >= 2^37` → 0 each | Pass (QEMU) |
 
-Result 2026-12-03: `6 Tests 0 Failures 0 Ignored`. Not run in CI yet; coverage not measured. Board-level checks of
+Result 2026-12-03: `9 Tests 0 Failures 0 Ignored`. The pressure result is proven to stay below `UINT32_MAX` at compile time (`_Static_assert`). Not run in CI yet; coverage not measured. Board-level checks of
 the same code use `pc_tools/bmp280_crosscheck.py` (usage in the script header).
 
 ## Measurements
@@ -213,8 +213,6 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   confirmed yet.
 - An overrun of the 10 ms loop period is not detected (the return value of `vTaskDelayUntil` is
   ignored). Deadline-miss counting is planned for Level 2.
-- The pressure guard for results above `UINT32_MAX` is only reachable after an int64 overflow in the compensation
-  formula (found by the QEMU tests, ADR-016); a fix is pending.
 - A BMP280 read error drops the measurement and the next heartbeat starts a new one; there is no re-init or
   DEGRADED mode yet (Step 8, deviation DEV-004). Not tested on board: the read-timeout path (`ESP_ERR_NOT_FINISHED`
   for 30 ms) and a disconnect between start and read.
