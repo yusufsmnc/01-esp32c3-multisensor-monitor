@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "bmp280.c"
+    SRCS "bmp280.c" "bmp280_compensate.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_driver_i2c
 )
