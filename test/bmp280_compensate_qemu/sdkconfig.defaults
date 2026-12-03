@@ -1,0 +1,14 @@
+# Test app configuration defaults. Only deliberate, documented choices go here.
+
+CONFIG_IDF_TARGET="esp32c3"
+
+# Console on UART0, NOT on USB-Serial/JTAG like the firmware (../../sdkconfig.defaults).
+# Reason: QEMU shows only UART0 output. With the firmware's USB-Serial/JTAG console the
+# ROM banner appears (the ROM prints to UART0 too) and then the output stops at
+# "entry 0x403cbf1a", because the bootloader and app log to a peripheral QEMU does
+# not show (observed 2026-12-03). This app never runs on the SuperMini, whose UART0
+# pins are not connected to the host.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# Same flash size as the board (4 MB, verified 2026-11-20); idf.py qemu pads the image to it.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
