@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The unreachable `p <= UINT32_MAX` run-time check is removed.
 - Software requirements specification `docs/SRS.md` (first draft, BMP280 scope): 18 requirements with
   verification method (IADT), evidence and status; 8 verified, 6 partial, 4 inspection only.
+- Traceability tags (`Implements: SRS-…` in code, `Verifies: SRS-…` in the QEMU tests) matching `docs/SRS.md`.
 
 ### Changed
 

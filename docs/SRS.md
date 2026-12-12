@@ -32,8 +32,11 @@ visible. New features get their requirements here **before** they are implemente
 - **Evidence:** QEMU tests are named by their function in
   `test/bmp280_compensate_qemu/main/test_bmp280_compensate.c` (all 9 pass, 2026-12-03). Board evidence is the
   matching row of the README "Test results" table, with its date.
-- **Traceability tags** (planned, next change): `/* Implements: SRS-xxx-NNN */` at the implementing function and
-  `/* Verifies: SRS-xxx-NNN */` at each test, so the tables below can be checked with `grep`.
+- **Traceability tags:** a comment line `Implements: SRS-xxx-NNN` at each implementing function (in the file header
+  for requirements that apply to a whole file) and `Verifies: SRS-xxx-NNN` at each automated test. Several IDs are
+  separated by commas on the same line. The tags follow the "Implemented in" column and the T evidence below; list
+  them with `git grep -nE "(Implements|Verifies): SRS-" -- main components test`. A tag shows where a requirement is
+  handled, not that it is verified: only the Status column says that.
 - **References:** Bosch BMP280 datasheet BST-BMP280-DS001 rev. 1.26 ("DS"), ADRs in `docs/adr/`,
   deviations in [deviations.md](deviations.md).
 
@@ -51,7 +54,7 @@ visible. New features get their requirements here **before** they are implemente
 | SRS-BMP-008 | `bmp280_read_raw()` shall return `ESP_ERR_NOT_FINISHED` until `ctrl_meas` mode = sleep and `status.measuring` = 0, then read 0xF7–0xFC in one burst so both values come from the same conversion (DS 3.9). | `bmp280_read_raw()` | D, I | D: completion path, 8/8 samples (2026-12-02). `ESP_ERR_NOT_FINISHED` branch: never observed on the board | Partial |
 | SRS-BMP-009 | `bmp280_read_raw()` shall return `ESP_ERR_INVALID_RESPONSE` if the oversampling fields of `ctrl_meas` no longer hold x1/x1 (sensor reset or bus fault). | `bmp280_read_raw()` | I | Sensor power loss (VCC disconnect) not tried | Inspection only |
 | SRS-BMP-010 | Temperature compensation shall implement DS 3.11.3 in integer arithmetic with result in 0.01 °C, without signed overflow for any 20-bit raw value and any 16-bit calibration (ADR-015). | `bmp280_comp_temperature()` | T, D, A | T: `test_board_sample_matches_datasheet_integer_reference`, `test_temperature_raw_range_ends_match_reference`, `test_temperature_worst_case_calibration_does_not_overflow`. D: 18/18 samples match the DS floating-point formula within 0.0039 °C (`pc_tools/bmp280_crosscheck.py`, 2026-12-03). A: range comments in the source | Verified |
-| SRS-BMP-011 | Pressure compensation shall implement DS 3.11.3 in 64-bit integer arithmetic with result in Pa, unsigned Q24.8, without signed overflow. A zero divisor, a product that would overflow, or a negative result shall give 0, which `bmp280_compensate()` returns as `ESP_ERR_INVALID_RESPONSE` (ADR-017). | `bmp280_comp_pressure()`, `bmp280_compensate()` | T, D, A | T: `test_pressure_raw_min_matches_reference`, `test_pressure_negative_result_returns_zero`, `test_pressure_zero_divisor_returns_zero`, `test_pressure_guard_p1_product_overflow_returns_zero`, `test_pressure_guard_numerator_overflow_returns_zero`, `test_pressure_guard_quotient_limit_returns_zero`. D: 18/18 within 0.86 Pa (2026-12-03). A: ADR-017, `_Static_assert` on the result bound. Not tested: the `ESP_ERR_INVALID_RESPONSE` mapping in `bmp280_compensate()` | Partial |
+| SRS-BMP-011 | Pressure compensation shall implement DS 3.11.3 in 64-bit integer arithmetic with result in Pa, unsigned Q24.8, without signed overflow. A zero divisor, a product that would overflow, or a negative result shall give 0, which `bmp280_compensate()` returns as `ESP_ERR_INVALID_RESPONSE` (ADR-017). | `bmp280_comp_pressure()`, `bmp280_compensate()` | T, D, A | T: `test_board_sample_matches_datasheet_integer_reference` (pressure assertion), `test_pressure_raw_min_matches_reference`, `test_pressure_negative_result_returns_zero`, `test_pressure_zero_divisor_returns_zero`, `test_pressure_guard_p1_product_overflow_returns_zero`, `test_pressure_guard_numerator_overflow_returns_zero`, `test_pressure_guard_quotient_limit_returns_zero`. D: 18/18 within 0.86 Pa (2026-12-03). A: ADR-017, `_Static_assert` on the result bound. Not tested: the `ESP_ERR_INVALID_RESPONSE` mapping in `bmp280_compensate()` | Partial |
 | SRS-BMP-012 | The driver shall take bus, address, clock and timeout from the caller (`bmp280_config_t`) and shall not depend on `app_config.h` (ADR-012). | `bmp280.h` | I | `REQUIRES esp_driver_i2c` only; the QEMU test app builds the component without `main/` | Verified |
 
 ## 4. Application integration (`main/`)
@@ -90,3 +93,4 @@ are board tests for Step 8 (sensor disconnect scenario).
 | Date | Change |
 |---|---|
 | 2026-12-03 | First draft: BMP280 driver, its application integration, two non-functional requirements. |
+| 2026-12-12 | Traceability tags added to code and tests; the board sample test added to the evidence of SRS-BMP-011. No requirement or status changed. |

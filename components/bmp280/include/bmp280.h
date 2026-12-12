@@ -22,7 +22,10 @@
 /** Value of the same register on a BME280 (adds humidity); not supported yet, reported only. */
 #define BMP280_CHIP_ID_BME280 (0x60U)
 
-/** Configuration passed by the application. */
+/**
+ * Configuration passed by the application.
+ * Implements: SRS-BMP-012
+ */
 typedef struct {
     i2c_master_bus_handle_t bus; /**< Bus created by the application (app_i2c). */
     uint16_t addr;               /**< 7-bit address: 0x76 (SDO=GND) or 0x77 (SDO=VDDIO). */

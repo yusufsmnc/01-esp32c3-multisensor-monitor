@@ -2,6 +2,8 @@
  * @file bmp280.c
  * @brief BMP280 driver: device attach, chip ID check (Step 5, task 1), calibration readout (task 2),
  *        measurement settings (task 3a), forced-mode raw readout (task 3b) and the compensation wrapper (task 3c).
+ *
+ * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
 #include "bmp280.h"
 
@@ -81,6 +83,8 @@ static const char *const TAG = "bmp280";
  * I2C read sequence (datasheet 5.2.2): START, addr+W, reg, repeated START, addr+R, data..., STOP.
  * i2c_master_transmit_receive() does exactly this in one call.
  * This function is the only place that talks to the bus; a host-test mock replaces only it later.
+ *
+ * Implements: SRS-BMP-006
  */
 static esp_err_t read_regs(const bmp280_t *sensor, uint8_t reg, uint8_t *data, size_t len)
 {
@@ -99,6 +103,8 @@ static esp_err_t read_regs(const bmp280_t *sensor, uint8_t reg, uint8_t *data, s
  * address / data pairs and does not auto-increment on writes, so one call writes exactly one register.
  * Second and last bus seam next to read_regs().
  *
+ * Implements: SRS-BMP-006
+ *
  * @return ESP_OK, or the error of i2c_master_transmit() (ESP_ERR_INVALID_RESPONSE on NACK, ESP_ERR_TIMEOUT).
  */
 static esp_err_t write_reg(const bmp280_t *sensor, uint8_t reg, uint8_t value)
@@ -115,6 +121,8 @@ static esp_err_t write_reg(const bmp280_t *sensor, uint8_t reg, uint8_t value)
  *
  * Order matters: writes to "config" may be ignored in normal mode (datasheet 4.3.5), and an ESP32 reset does not
  * power-cycle the sensor, so it can still be in normal mode from an earlier firmware. Sleep first, then config.
+ *
+ * Implements: SRS-BMP-003
  *
  * @return ESP_OK, the I2C error of the first failing transfer, or ESP_ERR_INVALID_RESPONSE if a read-back
  *         value differs from what was written.
@@ -146,6 +154,9 @@ static esp_err_t configure(const bmp280_t *sensor)
 
 /**
  * @brief Combine two bytes stored LSB first into an unsigned 16-bit value.
+ *
+ * Implements: SRS-BMP-002
+ *
  * @param[in] buf Points at the LSB; buf[1] is the MSB. Caller guarantees 2 readable bytes.
  */
 static uint16_t le_u16(const uint8_t *buf)
@@ -156,6 +167,9 @@ static uint16_t le_u16(const uint8_t *buf)
 
 /**
  * @brief Combine two bytes stored LSB first into a signed 16-bit value (two's complement on the wire).
+ *
+ * Implements: SRS-BMP-002
+ *
  * @param[in] buf Points at the LSB; buf[1] is the MSB. Caller guarantees 2 readable bytes.
  */
 static int16_t le_s16(const uint8_t *buf)
@@ -176,6 +190,9 @@ static int16_t le_s16(const uint8_t *buf)
 
 /**
  * @brief Read the 24-byte calibration block in one burst and decode it into sensor->calib.
+ *
+ * Implements: SRS-BMP-002
+ *
  * @return ESP_OK, the I2C error from read_regs(), or ESP_ERR_INVALID_RESPONSE if dig_T1 or dig_P1 is 0.
  *         sensor->calib is written only on ESP_OK.
  */
@@ -212,6 +229,7 @@ static esp_err_t read_calib(bmp280_t *sensor)
     return err;
 }
 
+/* Implements: SRS-BMP-001, SRS-BMP-004, SRS-BMP-005 */
 esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg)
 {
     esp_err_t err = ESP_OK;
@@ -320,7 +338,7 @@ static int32_t decode_20bit(const uint8_t *buf)
     return (int32_t)value; /* At most 0xFFFFF: fits in int32_t. */
 }
 
-/* Implements: forced-mode trigger (Step 5 task 3b, ADR-013). */
+/* Implements: SRS-BMP-005, SRS-BMP-007 */
 esp_err_t bmp280_start_measurement(const bmp280_t *sensor)
 {
     esp_err_t err;
@@ -337,7 +355,7 @@ esp_err_t bmp280_start_measurement(const bmp280_t *sensor)
 }
 
 /*
- * Implements: raw readout of one forced measurement (Step 5 task 3b).
+ * Implements: SRS-BMP-005, SRS-BMP-008, SRS-BMP-009
  *
  * Freshness marker = the mode bits of ctrl_meas. bmp280_start_measurement() writes mode = forced, and the sensor
  * itself returns to sleep (mode = 00) when the conversion is done (datasheet 3.6.2), so mode == sleep after a start
@@ -384,7 +402,7 @@ esp_err_t bmp280_read_raw(const bmp280_t *sensor, bmp280_raw_t *raw)
     return err;
 }
 
-/* Implements: compensation of one raw measurement (Step 5 task 3c, datasheet 3.11.3). */
+/* Implements: SRS-BMP-005, SRS-BMP-011 */
 esp_err_t bmp280_compensate(const bmp280_t *sensor, const bmp280_raw_t *raw, bmp280_measurement_t *out)
 {
     esp_err_t err;
