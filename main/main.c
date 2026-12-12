@@ -229,9 +229,8 @@ static void wait_sensor_power_up(void)
     const int64_t remaining_us = (int64_t)APP_I2C_POWER_UP_US - esp_timer_get_time();
 
     if (remaining_us > 0) {
-        /* Separate variable: the macro is a division; casting it directly to a wider type breaks MISRA Rule 10.8. */
-        const TickType_t tick_ms = portTICK_PERIOD_MS;
-        const int64_t tick_us = (int64_t)tick_ms * 1000;
+        /* From the tick rate, not portTICK_PERIOD_MS: that macro casts a composite expression (MISRA Rule 10.8). */
+        const int64_t tick_us = 1000000 / (int64_t)configTICK_RATE_HZ;
         /* Round up, plus one tick: vTaskDelay(n) can return up to one tick early because the current tick period has
          * already partly passed. */
         const int64_t ticks = ((remaining_us + (tick_us - 1)) / tick_us) + 1;
