@@ -9,7 +9,7 @@ over I²C, shows selected values on a character LCD, and handles sensor loss thr
 system mode state machine. Written with ESP-IDF (no Arduino layer), checked in CI with warnings as
 errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 
-> **Status: work in progress (Step 3 of 10).** This README lists only what is implemented and
+> **Status: work in progress (Steps 0–5 of 10 done).** This README lists only what is implemented and
 > tested. Planned items are marked as such.
 
 ## Goal
@@ -28,7 +28,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 2 | On-board LED + BOOT button with debounce | Done, tested on board |
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
-| 5 | BMP280 driver | In progress (chip ID check, calibration readout, measurement settings, raw forced-mode readout and fixed-point compensation done) |
+| 5 | BMP280 driver (temperature, pressure) | Done, tested on board; untested error paths are listed under Known issues and in [docs/SRS.md](docs/SRS.md) |
 | 6 | MPU6050 driver | Planned |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
@@ -138,6 +138,7 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | Calibration read fails after a good chip ID, or `dig_T1`/`dig_P1` = 0 | Not tested (planned as host test with a mocked `read_regs()`) |
 | BMP280 compensation (task 3c) → `sample temp_centi_c=2393 press_pa=89304 adc_t=532592 adc_p=397264`: recomputed from the same raw values and calibration with the datasheet's floating-point formula (appendix 8.1) by `pc_tools/bmp280_crosscheck.py`: 18/18 samples within ±0.02 °C / ±2 Pa (max. difference 0.0039 °C, 0.86 Pa). Absolute pressure 893 hPa is plausible for the location (Kayseri, about 1050 m: ~893 hPa in the ISA standard atmosphere); not compared with a reference instrument | Pass (on board) |
 | SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
+| Release 0.4.0 (2026-12-12) → `boot: fw=0.4.0`, scan `found=2`, BMP280 init and settings read-back OK; 5 samples at 24.19–24.21 °C / 892.6–892.7 hPa, all `tries=1`, within 0.0040 °C / 0.90 Pa of the datasheet's floating-point formula; `stack_free_min_bytes=3212` | Pass (on board) |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
 ### Unit tests (QEMU, no board needed)
@@ -181,6 +182,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Step 5 task 3a (BMP280 settings, local build) | 90 508 B | 39 412 B | 51 787 B of 321 296 B (16.12 %) | 177 287 B |
 | Step 5 task 3b (BMP280 raw readout incl. review fixes, local build) | 91 184 B | 39 700 B | 51 811 B of 321 296 B (16.13 %) | 178 251 B |
 | Step 5 task 3c (BMP280 compensation, local build) | 92 358 B | 39 812 B | 51 811 B of 321 296 B (16.13 %) | 179 537 B |
+| v0.4.0 (Step 5 complete incl. pressure overflow guards, local build) | 92 698 B | 39 812 B | 51 811 B of 321 296 B (16.13 %) | 179 877 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -220,7 +222,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 5–10 above. Next: close Step 5 (release 0.4.0). Running the QEMU unit tests in CI is postponed.
+Steps 6–10 above. Next: MPU6050 driver (Step 6). Running the QEMU unit tests in CI is postponed.
 
 ## License
 

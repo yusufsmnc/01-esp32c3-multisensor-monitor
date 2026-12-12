@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Added
 
 - BMP280 driver component (`components/bmp280/`): attaches the sensor to the I2C bus and verifies the chip ID (register 0xD0 = 0x58); a BME280 (0x60) or unknown ID is reported and rejected. On any init error the device is removed from the bus again. Configuration is passed in by the application (ADR-012).
@@ -47,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Software requirements specification `docs/SRS.md` (first draft, BMP280 scope): 18 requirements with
   verification method (IADT), evidence and status; 8 verified, 6 partial, 4 inspection only.
 - Traceability tags (`Implements: SRS-…` in code, `Verifies: SRS-…` in the QEMU tests) matching `docs/SRS.md`.
+- English versions of ADR-014 (split start/poll) and ADR-015 (compensation) in `docs/adr/`.
 
 ### Changed
 
@@ -102,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console on the internal USB-Serial/JTAG; 4 MB flash configuration (#13).
 - CI: ESP-IDF v6.1.1 build (warnings in project code fail the build) and Cppcheck (#14, #15).
 
-[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/releases/tag/v0.1.0
