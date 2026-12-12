@@ -220,8 +220,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 5–10 above. Next: close Step 5 (traceability tags for `docs/SRS.md` in code and tests). Running the QEMU unit tests in CI is
-postponed.
+Steps 5–10 above. Next: close Step 5 (release 0.4.0). Running the QEMU unit tests in CI is postponed.
 
 ## License
 

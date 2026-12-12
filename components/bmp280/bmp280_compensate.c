@@ -9,6 +9,8 @@
  *   datasheet "x >> n"  ->  asr32(x, n) / asr64(x, n)   (rounds toward minus infinity, like an arithmetic shift)
  *   datasheet "x << n"  ->  lsl64(x, n)                 (multiplication by 2^n, defined for negative x)
  * Division "/" stays as in the datasheet (C rounds toward zero; the reference code does the same).
+ *
+ * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
 #include "bmp280_compensate.h"
 
@@ -113,6 +115,7 @@ static bool mul_s64_checked(int64_t a, int64_t b, int64_t *product)
     return fits;
 }
 
+/* Implements: SRS-BMP-010 */
 int32_t bmp280_comp_temperature(const bmp280_calib_t *calib, int32_t adc_t, int32_t *t_fine)
 {
     /*
@@ -144,6 +147,7 @@ int32_t bmp280_comp_temperature(const bmp280_calib_t *calib, int32_t adc_t, int3
     return asr32((fine * 5) + 128, 8U);
 }
 
+/* Implements: SRS-BMP-011 */
 uint32_t bmp280_comp_pressure(const bmp280_calib_t *calib, int32_t adc_p, int32_t t_fine)
 {
     uint32_t result = 0U;

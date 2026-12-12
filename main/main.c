@@ -9,6 +9,8 @@
  * Verifies the toolchain, flashing over USB-Serial/JTAG and the log console.
  * The reset reason is printed at boot so that an unexpected reset loop can be
  * diagnosed from the log alone.
+ *
+ * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
 #include <inttypes.h>
 #include <stdbool.h>
@@ -155,7 +157,8 @@ typedef struct {
 } app_bmp_t;
 
 /* Starts a forced measurement unless one is still pending. Called with the heartbeat.
- * Blocks for one I2C write (at most APP_BMP280_TIMEOUT_MS on a stuck bus). */
+ * Blocks for one I2C write (at most APP_BMP280_TIMEOUT_MS on a stuck bus).
+ * Implements: SRS-APP-001, SRS-APP-003 */
 static void bmp_start(app_bmp_t *bmp)
 {
     if (bmp->ok && !bmp->pending) {
@@ -174,7 +177,8 @@ static void bmp_start(app_bmp_t *bmp)
 
 /* Polls the pending measurement until it is done or APP_BMP280_READ_TIMEOUT_US has passed since the start.
  * Called every 10 ms loop; does not wait for the conversion, but blocks for up to two I2C transfers
- * (at most 2 x APP_BMP280_TIMEOUT_MS on a stuck bus). */
+ * (at most 2 x APP_BMP280_TIMEOUT_MS on a stuck bus).
+ * Implements: SRS-APP-002, SRS-APP-003, SRS-APP-004 */
 static void bmp_poll(app_bmp_t *bmp)
 {
     if (bmp->pending) {
@@ -222,6 +226,8 @@ static void bmp_poll(app_bmp_t *bmp)
  * once and initialises the BMP280, then runs the 10 ms main loop forever: button sampling and BMP280 result polling
  * every loop; every 1 s the heartbeat (LED toggle + log) and the start of a BMP280 forced measurement.
  * Never returns. Init failures are logged and the loop keeps running without that part.
+ *
+ * Implements: SRS-APP-001, SRS-APP-003
  */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)
