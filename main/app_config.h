@@ -84,6 +84,10 @@
 #define APP_MPU6500_ADDR       (0x68U)
 #define APP_MPU6500_SCL_HZ     (100000U)
 #define APP_MPU6500_TIMEOUT_MS (50) /**< One register transfer; int like the driver API. */
+/* Bench profile (ADR-020). Wider profile for strong motion: MPU6500_ACCEL_RANGE_16G, MPU6500_GYRO_RANGE_2000DPS.
+ * Expanded only in main.c, where mpu6500.h provides the types. */
+#define APP_MPU6500_ACCEL_RANGE (MPU6500_ACCEL_RANGE_8G)
+#define APP_MPU6500_GYRO_RANGE  (MPU6500_GYRO_RANGE_1000DPS)
 
 /**
  * Earliest esp_timer time of the first I2C transfer. The MPU-6500 needs up to 100 ms after power-up for register
