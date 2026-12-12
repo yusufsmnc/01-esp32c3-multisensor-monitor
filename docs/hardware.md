@@ -33,7 +33,7 @@ Configuration constants: [`main/app_config.h`](../main/app_config.h). The reason
 Both sensor modules are powered from 3V3, so their pull-up resistors cannot pull SDA/SCL above 3.3 V
 (ESP32-C3 pins are not 5 V tolerant).
 
-| Board pin | BMP280 module | MPU-6050 module (GY-521) |
+| Board pin | BMP280 module | GY-521 module (labelled MPU-6050, chip: MPU-6500) |
 |---|---|---|
 | 3V3 | VCC | VCC |
 | GND | GND | GND |
@@ -43,13 +43,14 @@ Both sensor modules are powered from 3V3, so their pull-up resistors cannot pull
 | GND | SDO (address 0x76) | AD0 (address 0x68) |
 | — | — | XDA, XCL, INT: not connected |
 
-Expected I²C addresses: **0x76** (BMP280) and **0x68** (MPU-6050).
+Expected I²C addresses: **0x76** (BMP280) and **0x68** (MPU-6500).
 
 | Item | Status |
 |---|---|
 | BMP280 module pin labels (VCC/GND/SCL/SDA/CSB/SDO) | Not verified: check on the module before wiring |
 | BMP280 module regulator | Not verified: purple 6-pin modules are usually 3.3 V only |
-| MPU-6050 module pin labels (VCC/GND/SCL/SDA/XDA/XCL/AD0/INT) | Not verified: check on the module before wiring |
+| GY-521 module pin labels (VCC/GND/SCL/SDA/XDA/XCL/AD0/INT) | Not verified: check on the module before wiring |
+| Chip on the GY-521 module | MPU-6500, read on board 2026-12-12: WHO_AM_I = 0x70, `PWR_MGMT_1` = 0x01 after a device reset (ADR-019). The chip marking was not read |
 | Pull-up resistor values on the modules | Not verified |
 | Addresses 0x76 and 0x68 | Verified on board 2026-11-29: boot scan finds exactly 0x68 and 0x76 |
 

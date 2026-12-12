@@ -44,7 +44,7 @@
 #define APP_BUTTON_DEBOUNCE_SAMPLES (3U)
 
 /*
- * I2C bus for the BMP280 and MPU-6050 modules (pin choice: docs/adr/ADR-011). Both modules are
+ * I2C bus for the BMP280 and MPU-6500 modules (pin choice: docs/adr/ADR-011). Both modules are
  * powered from 3V3 and carry their own pull-up resistors, so the internal pull-ups stay off: a
  * bus without pull-ups then fails the scan with ESP_ERR_TIMEOUT instead of half-working.
  * Expanded only in app_i2c.c, where driver/i2c_master.h provides the types.
@@ -76,5 +76,19 @@
  * within less than a millisecond (review R-02, 2026-12-02).
  */
 #define APP_BMP280_READ_TIMEOUT_US (30000) /**< int64_t comparison with esp_timer_get_time() differences. */
+
+/*
+ * MPU-6500 (Step 6) on the GY-521 module, which is labelled MPU-6050 (ADR-019). Address 0x68: AD0 tied to GND on the
+ * module, confirmed by the Step 4 bus scan (2026-11-29). 100 kHz for the same reason as the BMP280.
+ */
+#define APP_MPU6500_ADDR       (0x68U)
+#define APP_MPU6500_SCL_HZ     (100000U)
+#define APP_MPU6500_TIMEOUT_MS (50) /**< One register transfer; int like the driver API. */
+
+/**
+ * Earliest esp_timer time of the first I2C transfer. The MPU-6500 needs up to 100 ms after power-up for register
+ * access (PS-MPU-6500A rev. 1.1, section 3.3). esp_timer starts after power-up, so the real margin is larger.
+ */
+#define APP_I2C_POWER_UP_US (100000)
 
 #endif /* APP_CONFIG_H */
