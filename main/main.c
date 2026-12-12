@@ -1,7 +1,7 @@
 /**
  * @file main.c
  * @brief Level 1 (Steps 1-6): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
- *        BMP280 forced measurement (compensated temperature and pressure) once per second, MPU-6500 identity check.
+ *        BMP280 forced measurement (compensated temperature and pressure) once per second, MPU-6500 init.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -280,7 +280,9 @@ void app_main(void)
         const mpu6500_config_t mpu_cfg = {.bus = app_i2c_get_bus(),
                                           .addr = APP_MPU6500_ADDR,
                                           .scl_speed_hz = APP_MPU6500_SCL_HZ,
-                                          .timeout_ms = APP_MPU6500_TIMEOUT_MS};
+                                          .timeout_ms = APP_MPU6500_TIMEOUT_MS,
+                                          .accel_range = APP_MPU6500_ACCEL_RANGE,
+                                          .gyro_range = APP_MPU6500_GYRO_RANGE};
         (void)mpu6500_init(&s_mpu, &mpu_cfg); /* Error already logged by the driver; no measurements yet. */
     }
     bool led_on = false;

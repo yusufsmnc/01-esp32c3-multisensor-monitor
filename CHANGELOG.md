@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - IMU requirements in `docs/SRS.md` (SRS-MPU-001…015, SRS-APP-005…008), written before the implementation.
 - MPU-6500 driver component (`components/mpu6500/`): attaches the sensor to the I2C bus and accepts it only if
   WHO_AM_I (0x75) reads 0x70; on any init error the device is removed from the bus again.
+- MPU-6500 settings (ADR-020): configurable ranges (default ±8 g / ±1000 °/s), 100 Hz sample rate, 41 Hz low-pass
+  filters; the written registers are read back and compared at init.
 - No I2C transfer, including the boot scan, before 100 ms after the start of `esp_timer`: the MPU-6500 needs up to
   100 ms after power-up for register access (SRS-APP-005).
 
