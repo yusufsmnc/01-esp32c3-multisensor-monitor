@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- MPU-6050 requirements in `docs/SRS.md` (SRS-MPU-001…015, SRS-APP-005…008), written before the implementation.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
