@@ -1,7 +1,7 @@
 /**
  * @file main.c
- * @brief Level 1 (Steps 1-5): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
- *        BMP280 forced measurement (compensated temperature and pressure) once per second.
+ * @brief Level 1 (Steps 1-6): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
+ *        BMP280 forced measurement (compensated temperature and pressure) once per second, MPU-6500 identity check.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -31,6 +31,7 @@
 #include "app_i2c.h"
 #include "app_led.h"
 #include "bmp280.h"
+#include "mpu6500.h"
 
 static const char *const TAG = "app";
 
@@ -220,14 +221,31 @@ static void bmp_poll(app_bmp_t *bmp)
     }
 }
 
+/* Blocks until APP_I2C_POWER_UP_US after the start of esp_timer, so the slowest sensor is ready for register access.
+ * Returns at once if that time has already passed. Boot only: it blocks for up to about 120 ms.
+ * Implements: SRS-APP-005 */
+static void wait_sensor_power_up(void)
+{
+    const int64_t remaining_us = (int64_t)APP_I2C_POWER_UP_US - esp_timer_get_time();
+
+    if (remaining_us > 0) {
+        const int64_t tick_us = (int64_t)portTICK_PERIOD_MS * 1000;
+        /* Round up, plus one tick: vTaskDelay(n) can return up to one tick early because the current tick period has
+         * already partly passed. */
+        const int64_t ticks = ((remaining_us + (tick_us - 1)) / tick_us) + 1;
+        vTaskDelay((TickType_t)ticks);
+    }
+}
+
 /**
  * ESP-IDF entry point, called once by the startup code in the main task (priority 1, stack
- * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button and I2C bus, scans the bus
- * once and initialises the BMP280, then runs the 10 ms main loop forever: button sampling and BMP280 result polling
- * every loop; every 1 s the heartbeat (LED toggle + log) and the start of a BMP280 forced measurement.
+ * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button and I2C bus, waits for the sensor
+ * power-up time, scans the bus once and initialises the BMP280 and the MPU-6500. Then runs the 10 ms main loop
+ * forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat (LED toggle + log) and the
+ * start of a BMP280 forced measurement.
  * Never returns. Init failures are logged and the loop keeps running without that part.
  *
- * Implements: SRS-APP-001, SRS-APP-003
+ * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-007
  */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)
@@ -244,7 +262,9 @@ void app_main(void)
     uint32_t i2c_found = 0U;
     /* BMP280 state: static storage (no heap, not on the 4 KB task stack), block scope (MISRA Rule 8.9). */
     static app_bmp_t s_bmp = {0};
+    static mpu6500_t s_mpu = {0}; /* Static for the same reasons. */
     if (app_i2c_init() == ESP_OK) {
+        wait_sensor_power_up();         /* Before the scan: it already addresses the MPU-6500. */
         (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
 
         /* BMP280 (Step 5). Not essential either: on failure the driver logs the error, leaves the sensor
@@ -254,6 +274,13 @@ void app_main(void)
                                          .scl_speed_hz = APP_BMP280_SCL_HZ,
                                          .timeout_ms = APP_BMP280_TIMEOUT_MS};
         s_bmp.ok = (bmp280_init(&s_bmp.dev, &bmp_cfg) == ESP_OK); /* Error already logged by the driver. */
+
+        /* MPU-6500 (Step 6). Independent of the BMP280 result: one missing sensor must not disable the other. */
+        const mpu6500_config_t mpu_cfg = {.bus = app_i2c_get_bus(),
+                                          .addr = APP_MPU6500_ADDR,
+                                          .scl_speed_hz = APP_MPU6500_SCL_HZ,
+                                          .timeout_ms = APP_MPU6500_TIMEOUT_MS};
+        (void)mpu6500_init(&s_mpu, &mpu_cfg); /* Error already logged by the driver; no measurements yet. */
     }
     bool led_on = false;
 

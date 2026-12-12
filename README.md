@@ -14,7 +14,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 
 ## Goal
 
-- Read temperature/pressure (BMP280) and acceleration/angular rate (MPU6050) over I²C.
+- Read temperature/pressure (BMP280) and acceleration/angular rate (MPU-6500) over I²C.
 - Display selected values on a 16x2 HD44780 LCD.
 - Detect a disconnected sensor, keep running in a degraded mode, and recover
   (INIT / OPERATIONAL / DEGRADED / FAULT).
@@ -29,7 +29,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
 | 5 | BMP280 driver (temperature, pressure) | Done, tested on board; untested error paths are listed under Known issues and in [docs/SRS.md](docs/SRS.md) |
-| 6 | MPU6050 driver | Planned |
+| 6 | MPU-6500 driver | In progress (attach and identity check) |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
 | 9 | Driver / app / config separation | Planned |
@@ -41,7 +41,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 |---|---|---|
 | ESP32-C3 SuperMini (ESP32-C3FN4, rev v0.4, 4 MB flash) | Console on internal USB-Serial/JTAG | In use |
 | BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58, calibration readout, settings write-verify, raw forced-mode readout and compensated °C/hPa verified |
-| MPU6050 module (GY-521) | 3-axis accelerometer + gyroscope | Connected, I²C 0x68 (found by scan) |
+| GY-521 module, labelled MPU-6050 | 3-axis accelerometer + gyroscope. The chip is an **MPU-6500**: WHO_AM_I reads 0x70 instead of 0x68 ([ADR-019](docs/adr/ADR-019-mpu6500-on-gy521-module.md)) | Connected, I²C 0x68 |
 | 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot | Not connected yet |
 
 ### Pin assignment
@@ -50,7 +50,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 |---|---|---|---|
 | Status LED (on-board, blue) | GPIO8 | LOW = on | Yes |
 | BOOT button (on-board) | GPIO9 | LOW = pressed | Yes |
-| I²C SDA / SCL | GPIO6 / GPIO7 | — | Yes: scan finds 0x68 (MPU-6050) and 0x76 (BMP280) |
+| I²C SDA / SCL | GPIO6 / GPIO7 | — | Yes: scan finds 0x68 (MPU-6500) and 0x76 (BMP280) |
 | LCD RS, E, D4–D7 | GPIO10, GPIO5, GPIO4, GPIO3, GPIO1, GPIO0 | — | No (planned, Step 7) |
 
 GPIO8/9 are strapping pins; why they are still safe to use here is explained in
@@ -139,6 +139,9 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | BMP280 compensation (task 3c) → `sample temp_centi_c=2393 press_pa=89304 adc_t=532592 adc_p=397264`: recomputed from the same raw values and calibration with the datasheet's floating-point formula (appendix 8.1) by `pc_tools/bmp280_crosscheck.py`: 18/18 samples within ±0.02 °C / ±2 Pa (max. difference 0.0039 °C, 0.86 Pa). Absolute pressure 893 hPa is plausible for the location (Kayseri, about 1050 m: ~893 hPa in the ISA standard atmosphere); not compared with a reference instrument | Pass (on board) |
 | SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
 | Release 0.4.0 (2026-12-12) → `boot: fw=0.4.0`, scan `found=2`, BMP280 init and settings read-back OK; 5 samples at 24.19–24.21 °C / 892.6–892.7 hPa, all `tries=1`, within 0.0040 °C / 0.90 Pa of the datasheet's floating-point formula; `stack_free_min_bytes=3212` | Pass (on board) |
+| MPU-6500 identity check → `mpu6500: init: who_am_i=0x70 addr=0x68` (2026-12-12). The first version expected an MPU-6050 (0x68) and rejected the chip: `unknown who_am_i=0x70 … (err=ESP_ERR_NOT_SUPPORTED/0x106)`; see ADR-019 | Pass (on board) |
+| MPU-6500 SDA wire removed at boot → `init: who_am_i read failed addr=0x68 (err=ESP_ERR_INVALID_RESPONSE/0x108)`, BMP280 samples and heartbeat continue | Pass (on board, build before the rename to `mpu6500`, same code path) |
+| Sensor power-up wait: bus scan 120 ms after `i2c: init` (log timestamps) | Pass after a reset; cold start (USB unplugged and replugged) not tested yet |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
 ### Unit tests (QEMU, no board needed)
@@ -183,6 +186,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Step 5 task 3b (BMP280 raw readout incl. review fixes, local build) | 91 184 B | 39 700 B | 51 811 B of 321 296 B (16.13 %) | 178 251 B |
 | Step 5 task 3c (BMP280 compensation, local build) | 92 358 B | 39 812 B | 51 811 B of 321 296 B (16.13 %) | 179 537 B |
 | v0.4.0 (Step 5 complete incl. pressure overflow guards, local build) | 92 698 B | 39 812 B | 51 811 B of 321 296 B (16.13 %) | 179 877 B |
+| Step 6 task 1 (MPU-6500 identity check, local build) | 93 310 B | 40 028 B | 51 819 B of 321 296 B (16.13 %) | 180 705 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -190,13 +194,14 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
   events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
   With the I²C scan: 3344 B on the normal path, 3296 B when the scan fails with a timeout.
-  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B. With compensation (task 3c): 3212 B.
+  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B. With compensation (task 3c): 3212 B. With MPU-6500 init (Step 6 task 1): 3196 B.
 - BMP280 forced measurement: start-to-result time 11.03–11.07 ms (`wait_us`, `esp_timer`, 10 samples on board) =
   one 10 ms loop period plus the status and data reads; the conversion itself (max. 6.4 ms, datasheet table 13)
   is not measured separately. Task 3c: 11.12–11.14 ms (18 samples).
 - BMP280 noise at x1/x1, filter off, sensor at rest on the desk (18 samples, task 3c): temperature 23.92–23.94 °C,
   pressure 89 296–89 310 Pa (14 Pa peak-to-peak).
-- I²C scan duration: the `init` and `done` log lines are about 10 ms apart; the stuck-bus case takes one 50 ms
+- I²C scan duration: the `init` and `done` log lines were about 10 ms apart in Step 4 (since Step 6 the 100 ms
+  sensor power-up wait lies between them); the stuck-bus case takes one 50 ms
   probe timeout (log timestamps, not a dedicated measurement). The size increase over Step 3 comes mainly from the
   ESP-IDF I²C master driver (not broken down with a map file).
 
@@ -206,7 +211,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   fails CI.
 - Cppcheck on project sources, plus a subset of MISRA C:2012 checked with the Cppcheck addon.
   This is not a MISRA compliance claim; deviations are listed in [docs/deviations.md](docs/deviations.md).
-- Requirements, verification method and status per requirement: [docs/SRS.md](docs/SRS.md) (Step 5 so far).
+- Requirements, verification method and status per requirement: [docs/SRS.md](docs/SRS.md) (Step 5, Step 6 in progress).
 - Coding rules: [docs/coding-standard.md](docs/coding-standard.md). Contribution and commit rules:
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -222,7 +227,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 6–10 above. Next: MPU6050 driver (Step 6). Running the QEMU unit tests in CI is postponed.
+Steps 6–10 above. Next: MPU-6500 driver (Step 6). Running the QEMU unit tests in CI is postponed.
 
 ## License
 

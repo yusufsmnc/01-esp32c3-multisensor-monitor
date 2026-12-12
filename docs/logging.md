@@ -70,3 +70,10 @@ A failure that persists must not flood the console (and the console must not slo
 | `app` | I | `alive: count=<n> uptime_ms=<n> led=on\|off\|n/a stack_free_min_bytes=<n>` |
 | `led` | I / E | `init: gpio=<n> active_level=<0\|1>` / `init: gpio config failed (err=...)` |
 | `button` | I / E | `init: gpio=<n> active_level=<0\|1> debounce_ms=<n> pressed=<0\|1>` / `init: gpio config failed (err=...)` |
+| `i2c` | I / E | `init: sda=<n> scl=<n> port=<n>` / `init: bus create failed (err=...)` |
+| `i2c` | I / E | `scan: found addr=0x<hh>`, `scan: done found=<n>` / `scan: probe failed addr=0x<hh> (err=...)` |
+| `bmp280` | I | `init: chip_id=0x<hh> addr=0x<hh>`, `init: calib t1=<n> … p9=<n>` (2 lines), `init: configured ctrl_meas=0x<hh> config=0x<hh> mode=sleep` |
+| `bmp280` | E / W | `init: <what> failed addr=0x<hh> (err=...)`, `init: BME280 found …`, `init: unknown chip_id=0x<hh> …`, `init: read-back mismatch …` / `init: remove device failed (err=...)` |
+| `app` | I / W | `bmp280: sample temp_centi_c=<n> press_pa=<n> adc_t=<n> adc_p=<n> tries=<n> wait_us=<n>` / `bmp280: start\|read\|compensate failed … (err=...)` |
+| `mpu6500` | I | `init: who_am_i=0x<hh> addr=0x<hh>` |
+| `mpu6500` | E / W | `init: add device\|who_am_i read failed addr=0x<hh> (err=...)`, `init: unknown who_am_i=0x<hh> expected=0x<hh> addr=0x<hh> (err=...)` / `init: remove device failed (err=...)` |

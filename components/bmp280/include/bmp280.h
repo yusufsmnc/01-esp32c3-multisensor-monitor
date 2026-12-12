@@ -51,7 +51,9 @@ typedef struct {
  *         ESP_ERR_NOT_SUPPORTED if the device answered with another chip ID (e.g. 0x60 = BME280),
  *         ESP_ERR_INVALID_RESPONSE if dig_T1 or dig_P1 read as 0 (bus fault or bad part) or a settings register
  *         read back a different value,
- *         or the I2C driver error (ESP_ERR_INVALID_RESPONSE on NACK, ESP_ERR_TIMEOUT, ESP_ERR_NO_MEM).
+ *         or the I2C driver error. ESP-IDF v6.1.1 returns ESP_ERR_INVALID_RESPONSE for a NACK and also for a transfer
+ *         that timed out, ESP_ERR_INVALID_STATE if a stuck bus could not be cleared, ESP_ERR_TIMEOUT only if the bus
+ *         lock was not free, and ESP_ERR_NO_MEM on allocation failure: ESP_ERR_TIMEOUT does not detect a stuck bus.
  *         On any error the sensor is left detached (sensor->dev == NULL).
  */
 esp_err_t bmp280_init(bmp280_t *sensor, const bmp280_config_t *cfg);

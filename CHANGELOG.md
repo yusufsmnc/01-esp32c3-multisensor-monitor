@@ -9,7 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- MPU-6050 requirements in `docs/SRS.md` (SRS-MPU-001…015, SRS-APP-005…008), written before the implementation.
+- The GY-521 module labelled MPU-6050 carries an MPU-6500 (WHO_AM_I 0x70, found by the driver's identity check);
+  requirements and driver target the MPU-6500 (ADR-019).
+- IMU requirements in `docs/SRS.md` (SRS-MPU-001…015, SRS-APP-005…008), written before the implementation.
+- MPU-6500 driver component (`components/mpu6500/`): attaches the sensor to the I2C bus and accepts it only if
+  WHO_AM_I (0x75) reads 0x70; on any init error the device is removed from the bus again.
+- No I2C transfer, including the boot scan, before 100 ms after the start of `esp_timer`: the MPU-6500 needs up to
+  100 ms after power-up for register access (SRS-APP-005).
 
 ## [0.4.0] - 2026-12-12
 
