@@ -54,7 +54,8 @@ A failure that persists must not flood the console (and the console must not slo
 
 - A condition that repeats every loop is logged **on change** — once when it starts (with `err=`),
   once when it clears — plus a counter if needed. Applies to sensor reads from Step 5 onwards.
-- Periodic `I` lines are the heartbeat and one sample line per sensor, each at most 1 Hz. A failed sensor read warns at
+- Periodic `I` lines are the heartbeat and one sample line per sensor, each at most 1 Hz. A sensor may add one line with
+  the raw counts of the same sample (MPU-6500), so that the conversion can be checked on a PC. A failed sensor read warns at
   the same rate instead of on change (deviation DEV-004, until Step 8). The current `led: set failed` warning is
   bounded to the heartbeat rate (1 Hz) because it is only attempted there.
 
@@ -78,4 +79,4 @@ A failure that persists must not flood the console (and the console must not slo
 | `app` | I / W | `bmp280: sample temp_centi_c=<n> press_pa=<n> adc_t=<n> adc_p=<n> tries=<n> wait_us=<n>` / `bmp280: start\|read\|compensate failed … (err=...)` |
 | `mpu6500` | I | `init: who_am_i=0x<hh> addr=0x<hh>`, `init: readback pwr_mgmt_1=0x<hh> … accel_config2=0x<hh> match=<0\|1>`, `init: cleared user_ctrl=0x<hh> fifo_en=0x<hh> gyro_offset_x=0x<hhhh> … match=<0\|1>`, `init: accel offset registers x=0x<hhhh> y=0x<hhhh> z=0x<hhhh>` |
 | `mpu6500` | E / W | `init: add device\|who_am_i read\|configure\|clear leftovers\|accel offset read failed addr=0x<hh> (err=...)`, `init: unknown who_am_i=0x<hh> expected=0x<hh> addr=0x<hh> (err=...)` / `init: remove device failed (err=...)` |
-| `app` | I / W | `mpu6500: raw accel_x=<n> … gyro_z=<n>` (sensor counts) / `mpu6500: read failed (err=...)` |
+| `app` | I / W | `mpu6500: sample accel_x_mg=<n> … gyro_z_centi_dps=<n>` (0.01 °/s), `mpu6500: raw accel_x=<n> … gyro_z=<n>` (sensor counts) / `mpu6500: read\|convert failed (err=...)` |

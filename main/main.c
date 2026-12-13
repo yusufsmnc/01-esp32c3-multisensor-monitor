@@ -1,8 +1,8 @@
 /**
  * @file main.c
  * @brief Level 1 (Steps 1-6): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
- *        BMP280 forced measurement (compensated temperature and pressure) and MPU-6500 raw data,
- *        both once per second.
+ *        BMP280 forced measurement (compensated temperature and pressure) and MPU-6500 acceleration
+ *        and angular rate, both once per second.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -146,21 +146,35 @@ static void handle_button_event(app_button_event_t evt)
 }
 
 /**
- * Reads one raw MPU-6500 sample and logs it. Called with every heartbeat; blocks for one I2C transfer.
+ * Reads one MPU-6500 sample, converts it and logs it. Called with every heartbeat; blocks for one I2C transfer.
  * A failed read is logged and dropped, the next heartbeat reads again.
- * Implements: SRS-APP-007 */
+ * Implements: SRS-APP-006, SRS-APP-007 */
 static void mpu_sample(const mpu6500_t *mpu)
 {
     mpu6500_raw_t raw = {0};
-    const esp_err_t err = mpu6500_read_raw(mpu, &raw);
+    mpu6500_sample_t sample = {0};
+    const char *step = "read";
+    esp_err_t err = mpu6500_read_raw(mpu, &raw);
 
     if (err == ESP_OK) {
+        step = "convert";
+        err = mpu6500_convert(mpu, &raw, &sample);
+    }
+
+    if (err == ESP_OK) {
+        /* The raw counts stay in the log so that the conversion can be recomputed on a PC from the same input. */
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGI(TAG,
+                 "mpu6500: sample accel_x_mg=%" PRId32 " accel_y_mg=%" PRId32 " accel_z_mg=%" PRId32
+                 " gyro_x_centi_dps=%" PRId32 " gyro_y_centi_dps=%" PRId32 " gyro_z_centi_dps=%" PRId32,
+                 sample.accel_x_mg, sample.accel_y_mg, sample.accel_z_mg, sample.gyro_x_centi_dps,
+                 sample.gyro_y_centi_dps, sample.gyro_z_centi_dps);
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG, "mpu6500: raw accel_x=%d accel_y=%d accel_z=%d gyro_x=%d gyro_y=%d gyro_z=%d", (int)raw.accel_x,
                  (int)raw.accel_y, (int)raw.accel_z, (int)raw.gyro_x, (int)raw.gyro_y, (int)raw.gyro_z);
     } else {
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-        ESP_LOGW(TAG, "mpu6500: read failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
+        ESP_LOGW(TAG, "mpu6500: %s failed (err=%s/0x%x)", step, esp_err_to_name(err), (unsigned)err);
     }
 }
 
@@ -266,7 +280,7 @@ static void wait_sensor_power_up(void)
  * start of a BMP280 forced measurement and one MPU-6500 read.
  * Never returns. Init failures are logged and the loop keeps running without that part.
  *
- * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-007
+ * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-006, SRS-APP-007
  */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)

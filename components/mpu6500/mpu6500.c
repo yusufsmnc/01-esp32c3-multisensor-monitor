@@ -1,6 +1,7 @@
 /**
  * @file mpu6500.c
- * @brief MPU-6500 driver (Step 6): attach, identity check, settings, clearing of leftover registers, raw data.
+ * @brief MPU-6500 driver (Step 6): attach, identity check, settings, clearing of leftover registers, raw data,
+ *        conversion to physical units (mpu6500_convert.c).
  *
  * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
@@ -31,14 +32,6 @@ static const char *const TAG = "mpu6500";
 _Static_assert(MPU6500_SETTINGS_LEN == (MPU6500_IDX_ACCEL_CONFIG2 + 1U), "settings block length and indices differ");
 /** First data register, ACCEL_XOUT_H (RM 4.22..4.24). The block is 0x3B..0x48, every value high byte first. */
 #define MPU6500_REG_DATA_START (0x3BU)
-#define MPU6500_DATA_LEN       (14U)
-/** Position of the high byte of each value in the data block. Bytes 6 and 7 are the temperature, not used. */
-#define MPU6500_IDX_ACCEL_X (0U)
-#define MPU6500_IDX_ACCEL_Y (2U)
-#define MPU6500_IDX_ACCEL_Z (4U)
-#define MPU6500_IDX_GYRO_X  (8U)
-#define MPU6500_IDX_GYRO_Y  (10U)
-#define MPU6500_IDX_GYRO_Z  (12U)
 /** FIFO_EN: selects the data written to the FIFO (RM 4.11). */
 #define MPU6500_REG_FIFO_EN (0x23U)
 /** USER_CTRL: enables DMP, FIFO and the sensor's own I2C master (RM 4.33). */
@@ -254,34 +247,6 @@ static esp_err_t configure(const mpu6500_t *sensor)
 }
 
 /**
- * @brief Combine two register bytes, high byte first, into one 16-bit value.
- *
- * Implements: SRS-MPU-009, SRS-MPU-016, SRS-MPU-017 (helper)
- */
-static uint16_t be16(uint8_t high, uint8_t low)
-{
-    const uint32_t value = ((uint32_t)high << 8U) | (uint32_t)low;
-
-    return (uint16_t)value;
-}
-
-/**
- * @brief Decode a 16-bit two's complement value, high byte first, without an implementation-defined cast.
- *
- * Implements: SRS-MPU-009
- */
-static int16_t be16_signed(uint8_t high, uint8_t low)
-{
-    int32_t value = (int32_t)be16(high, low);
-
-    if (value > INT16_MAX) {
-        value -= 65536; /* 2^16: 0x8000..0xFFFF are the values -32768..-1. */
-    }
-
-    return (int16_t)value;
-}
-
-/**
  * @brief Clear gyroscope offsets, FIFO_EN and USER_CTRL, then read them back and compare.
  *
  * An ESP32 reset does not reset the sensor, so an earlier firmware can have left values here. An old gyroscope offset
@@ -331,9 +296,9 @@ static esp_err_t clear_leftovers(const mpu6500_t *sensor)
             err = ESP_ERR_INVALID_RESPONSE;
         }
 
-        const uint16_t x = be16(offset[MPU6500_IDX_GYRO_OFFSET_X], offset[MPU6500_IDX_GYRO_OFFSET_X + 1U]);
-        const uint16_t y = be16(offset[MPU6500_IDX_GYRO_OFFSET_Y], offset[MPU6500_IDX_GYRO_OFFSET_Y + 1U]);
-        const uint16_t z = be16(offset[MPU6500_IDX_GYRO_OFFSET_Z], offset[MPU6500_IDX_GYRO_OFFSET_Z + 1U]);
+        const uint16_t x = mpu6500_be16(offset[MPU6500_IDX_GYRO_OFFSET_X], offset[MPU6500_IDX_GYRO_OFFSET_X + 1U]);
+        const uint16_t y = mpu6500_be16(offset[MPU6500_IDX_GYRO_OFFSET_Y], offset[MPU6500_IDX_GYRO_OFFSET_Y + 1U]);
+        const uint16_t z = mpu6500_be16(offset[MPU6500_IDX_GYRO_OFFSET_Z], offset[MPU6500_IDX_GYRO_OFFSET_Z + 1U]);
 
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG,
@@ -360,9 +325,9 @@ static esp_err_t log_accel_offsets(const mpu6500_t *sensor)
     const esp_err_t err = read_regs(sensor, MPU6500_REG_ACCEL_OFFSET_START, raw, sizeof(raw));
 
     if (err == ESP_OK) {
-        const uint16_t x = be16(raw[MPU6500_IDX_ACCEL_OFFSET_X], raw[MPU6500_IDX_ACCEL_OFFSET_X + 1U]);
-        const uint16_t y = be16(raw[MPU6500_IDX_ACCEL_OFFSET_Y], raw[MPU6500_IDX_ACCEL_OFFSET_Y + 1U]);
-        const uint16_t z = be16(raw[MPU6500_IDX_ACCEL_OFFSET_Z], raw[MPU6500_IDX_ACCEL_OFFSET_Z + 1U]);
+        const uint16_t x = mpu6500_be16(raw[MPU6500_IDX_ACCEL_OFFSET_X], raw[MPU6500_IDX_ACCEL_OFFSET_X + 1U]);
+        const uint16_t y = mpu6500_be16(raw[MPU6500_IDX_ACCEL_OFFSET_Y], raw[MPU6500_IDX_ACCEL_OFFSET_Y + 1U]);
+        const uint16_t z = mpu6500_be16(raw[MPU6500_IDX_ACCEL_OFFSET_Z], raw[MPU6500_IDX_ACCEL_OFFSET_Z + 1U]);
 
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG, "init: accel offset registers x=0x%04x y=0x%04x z=0x%04x", (unsigned)x, (unsigned)y, (unsigned)z);
@@ -417,6 +382,8 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
         err = ESP_ERR_INVALID_ARG; /* Unknown range: rejected before the bus is used. */
     } else {
         sensor->timeout_ms = cfg->timeout_ms;
+        sensor->accel_range = cfg->accel_range;
+        sensor->gyro_range = cfg->gyro_range;
 
         const i2c_device_config_t dev_cfg = {
             .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -470,13 +437,26 @@ esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw)
 
         err = read_regs(sensor, MPU6500_REG_DATA_START, data, sizeof(data));
         if (err == ESP_OK) {
-            raw->accel_x = be16_signed(data[MPU6500_IDX_ACCEL_X], data[MPU6500_IDX_ACCEL_X + 1U]);
-            raw->accel_y = be16_signed(data[MPU6500_IDX_ACCEL_Y], data[MPU6500_IDX_ACCEL_Y + 1U]);
-            raw->accel_z = be16_signed(data[MPU6500_IDX_ACCEL_Z], data[MPU6500_IDX_ACCEL_Z + 1U]);
-            raw->gyro_x = be16_signed(data[MPU6500_IDX_GYRO_X], data[MPU6500_IDX_GYRO_X + 1U]);
-            raw->gyro_y = be16_signed(data[MPU6500_IDX_GYRO_Y], data[MPU6500_IDX_GYRO_Y + 1U]);
-            raw->gyro_z = be16_signed(data[MPU6500_IDX_GYRO_Z], data[MPU6500_IDX_GYRO_Z + 1U]);
+            mpu6500_decode(data, raw);
         }
+    }
+
+    return err;
+}
+
+/* Implements: SRS-MPU-006, SRS-MPU-010 */
+esp_err_t mpu6500_convert(const mpu6500_t *sensor, const mpu6500_raw_t *raw, mpu6500_sample_t *sample)
+{
+    esp_err_t err = ESP_OK;
+
+    if ((sensor == NULL) || (raw == NULL) || (sample == NULL)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (sensor->dev == NULL) {
+        err = ESP_ERR_INVALID_STATE; /* No init, so the scale of the raw values is unknown. */
+    } else if (!mpu6500_to_units(raw, sensor->accel_range, sensor->gyro_range, sample)) {
+        err = ESP_ERR_INVALID_STATE; /* mpu6500_init() accepts only valid ranges: the instance was overwritten. */
+    } else {
+        /* Converted. */
     }
 
     return err;
