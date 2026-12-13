@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filters; the written registers are read back and compared at init.
 - MPU-6500 init clears gyroscope offsets, `FIFO_EN` and `USER_CTRL` left by an earlier firmware, and logs the
   accelerometer offset registers without changing them (ADR-021).
+- MPU-6500 raw readout: all axes in one burst (0x3B–0x48), logged once per second in sensor counts. Init errors name
+  the failing step.
 - No I2C transfer, including the boot scan, before 100 ms after the start of `esp_timer`: the MPU-6500 needs up to
   100 ms after power-up for register access (SRS-APP-005).
 

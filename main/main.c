@@ -1,7 +1,8 @@
 /**
  * @file main.c
  * @brief Level 1 (Steps 1-6): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
- *        BMP280 forced measurement (compensated temperature and pressure) once per second, MPU-6500 init.
+ *        BMP280 forced measurement (compensated temperature and pressure) and MPU-6500 raw data,
+ *        both once per second.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -145,6 +146,25 @@ static void handle_button_event(app_button_event_t evt)
 }
 
 /**
+ * Reads one raw MPU-6500 sample and logs it. Called with every heartbeat; blocks for one I2C transfer.
+ * A failed read is logged and dropped, the next heartbeat reads again.
+ * Implements: SRS-APP-007 */
+static void mpu_sample(const mpu6500_t *mpu)
+{
+    mpu6500_raw_t raw = {0};
+    const esp_err_t err = mpu6500_read_raw(mpu, &raw);
+
+    if (err == ESP_OK) {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGI(TAG, "mpu6500: raw accel_x=%d accel_y=%d accel_z=%d gyro_x=%d gyro_y=%d gyro_z=%d", (int)raw.accel_x,
+                 (int)raw.accel_y, (int)raw.accel_z, (int)raw.gyro_x, (int)raw.gyro_y, (int)raw.gyro_z);
+    } else {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGW(TAG, "mpu6500: read failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
+    }
+}
+
+/**
  * Forced-measurement bookkeeping of the main loop (Step 5 task 3b).
  * Deviation DEV-004 (rules S1, F5): state in flags and no retry -> degraded step until the system-mode state
  * machine of Step 8 replaces this struct.
@@ -243,7 +263,7 @@ static void wait_sensor_power_up(void)
  * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button and I2C bus, waits for the sensor
  * power-up time, scans the bus once and initialises the BMP280 and the MPU-6500. Then runs the 10 ms main loop
  * forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat (LED toggle + log) and the
- * start of a BMP280 forced measurement.
+ * start of a BMP280 forced measurement and one MPU-6500 read.
  * Never returns. Init failures are logged and the loop keeps running without that part.
  *
  * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-007
@@ -264,6 +284,7 @@ void app_main(void)
     /* BMP280 state: static storage (no heap, not on the 4 KB task stack), block scope (MISRA Rule 8.9). */
     static app_bmp_t s_bmp = {0};
     static mpu6500_t s_mpu = {0}; /* Static for the same reasons. */
+    bool mpu_ok = false;          /* Set once at boot: no reads and no repeated errors without a sensor. */
     if (app_i2c_init() == ESP_OK) {
         wait_sensor_power_up();         /* Before the scan: it already addresses the MPU-6500. */
         (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
@@ -283,7 +304,7 @@ void app_main(void)
                                           .timeout_ms = APP_MPU6500_TIMEOUT_MS,
                                           .accel_range = APP_MPU6500_ACCEL_RANGE,
                                           .gyro_range = APP_MPU6500_GYRO_RANGE};
-        (void)mpu6500_init(&s_mpu, &mpu_cfg); /* Error already logged by the driver; no measurements yet. */
+        mpu_ok = (mpu6500_init(&s_mpu, &mpu_cfg) == ESP_OK); /* Error already logged by the driver. */
     }
     bool led_on = false;
 
@@ -301,10 +322,14 @@ void app_main(void)
          * before the heartbeat so a new start is first polled one loop (about 10 ms) later. */
         bmp_poll(&s_bmp);
 
-        /* 3) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED, log, start a BMP280 measurement. */
+        /* 3) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED, log, read the MPU-6500, start a BMP280
+         * measurement. */
         loops++;
         if (loops >= HEARTBEAT_LOOPS) {
             loops = 0U;
+            if (mpu_ok) {
+                mpu_sample(&s_mpu);
+            }
             bmp_start(&s_bmp);
             if (led_ok) {
                 led_on = !led_on;
