@@ -143,7 +143,9 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | Release 0.4.0 (2026-12-12) → `boot: fw=0.4.0`, scan `found=2`, BMP280 init and settings read-back OK; 5 samples at 24.19–24.21 °C / 892.6–892.7 hPa, all `tries=1`, within 0.0040 °C / 0.90 Pa of the datasheet's floating-point formula; `stack_free_min_bytes=3212` | Pass (on board) |
 | MPU-6500 identity check → `mpu6500: init: who_am_i=0x70 addr=0x68` (2026-12-12). The first version expected an MPU-6050 (0x68) and rejected the chip: `unknown who_am_i=0x70 … (err=ESP_ERR_NOT_SUPPORTED/0x106)`; see ADR-019 | Pass (on board) |
 | MPU-6500 SDA wire removed at boot → `init: who_am_i read failed addr=0x68 (err=ESP_ERR_INVALID_RESPONSE/0x108)`, BMP280 samples and heartbeat continue | Pass (on board, build before the rename to `mpu6500`, same code path) |
-| MPU-6500 settings (ADR-020): build with ±16 g / ±2000 °/s → `gyro_config=0x18 accel_config=0x18 match=1`; then the default build without a power cycle → `gyro_config=0x10 accel_config=0x10 match=1`, so settings left by an earlier firmware are replaced (2026-12-12, build before the review fixes) | Pass (on board) |
+| MPU-6500 settings (ADR-020): build with ±16 g / ±2000 °/s → `gyro_config=0x18 accel_config=0x18 match=1`; then the default build without a power cycle → `gyro_config=0x10 accel_config=0x10 match=1`, so settings left by an earlier firmware are replaced (2026-12-12, build before the review fixes). Default build after the fixes: `gyro_config=0x10 accel_config=0x10 match=1` (2026-12-13) | Pass (on board) |
+| MPU-6500 leftover registers (ADR-021): temporary test build leaves `user_ctrl=0x40 fifo_en=0x08` and gyro offsets `0x0101`; the normal build without a power cycle → `cleared user_ctrl=0x00 fifo_en=0x00 gyro_offset_x=0x0000 … match=1` (2026-12-13) | Pass (on board) |
+| MPU-6500 accelerometer offset registers → `x=0x110e y=0x15e4 z=0x223c`, identical after a power cycle (2026-12-13): not the documented 0x00, so never written | Pass (on board) |
 | Sensor power-up wait: bus scan 120 ms after `i2c: init` (log timestamps) | Pass after a reset; cold start (USB unplugged and replugged) not tested yet |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
@@ -191,6 +193,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | v0.4.0 (Step 5 complete incl. pressure overflow guards, local build) | 92 698 B | 39 812 B | 51 811 B of 321 296 B (16.13 %) | 179 877 B |
 | Step 6 task 1 (MPU-6500 identity check, local build) | 93 310 B | 40 028 B | 51 819 B of 321 296 B (16.13 %) | 180 705 B |
 | Step 6 task 2 (MPU-6500 settings, local build) | 93 928 B | 40 196 B | 51 827 B of 321 296 B (16.13 %) | 181 491 B |
+| Step 6 register clearing (ADR-021, local build) | 94 438 B | 40 396 B | 51 827 B of 321 296 B (16.13 %) | 182 201 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**

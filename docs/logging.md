@@ -75,5 +75,5 @@ A failure that persists must not flood the console (and the console must not slo
 | `bmp280` | I | `init: chip_id=0x<hh> addr=0x<hh>`, `init: calib t1=<n> … p9=<n>` (2 lines), `init: configured ctrl_meas=0x<hh> config=0x<hh> mode=sleep` |
 | `bmp280` | E / W | `init: <what> failed addr=0x<hh> (err=...)`, `init: BME280 found …`, `init: unknown chip_id=0x<hh> …`, `init: read-back mismatch …` / `init: remove device failed (err=...)` |
 | `app` | I / W | `bmp280: sample temp_centi_c=<n> press_pa=<n> adc_t=<n> adc_p=<n> tries=<n> wait_us=<n>` / `bmp280: start\|read\|compensate failed … (err=...)` |
-| `mpu6500` | I | `init: who_am_i=0x<hh> addr=0x<hh>`, `init: readback pwr_mgmt_1=0x<hh> … accel_config2=0x<hh> match=<0\|1>` |
+| `mpu6500` | I | `init: who_am_i=0x<hh> addr=0x<hh>`, `init: readback pwr_mgmt_1=0x<hh> … accel_config2=0x<hh> match=<0\|1>`, `init: cleared user_ctrl=0x<hh> fifo_en=0x<hh> gyro_offset_x=0x<hhhh> … match=<0\|1>`, `init: accel offset registers x=0x<hhhh> y=0x<hhhh> z=0x<hhhh>` |
 | `mpu6500` | E / W | `init: add device\|who_am_i read\|configure failed addr=0x<hh> (err=...)`, `init: unknown who_am_i=0x<hh> expected=0x<hh> addr=0x<hh> (err=...)` / `init: remove device failed (err=...)` |
