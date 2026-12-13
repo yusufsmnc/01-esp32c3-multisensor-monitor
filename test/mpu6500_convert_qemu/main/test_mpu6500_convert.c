@@ -11,6 +11,7 @@
 
 #include "mpu6500.h"
 #include "mpu6500_convert.h"
+#include "test_mpu6500_calib.h"
 #include "unity.h"
 
 #define RANGE_COUNT (4U)
@@ -19,6 +20,8 @@ static const mpu6500_accel_range_t s_accel_ranges[RANGE_COUNT] = {MPU6500_ACCEL_
                                                                   MPU6500_ACCEL_RANGE_8G, MPU6500_ACCEL_RANGE_16G};
 static const mpu6500_gyro_range_t s_gyro_ranges[RANGE_COUNT] = {MPU6500_GYRO_RANGE_250DPS, MPU6500_GYRO_RANGE_500DPS,
                                                                 MPU6500_GYRO_RANGE_1000DPS, MPU6500_GYRO_RANGE_2000DPS};
+
+static const mpu6500_gyro_offset_t s_no_offset = {0};
 
 /* Unity calls these around every test; nothing to prepare yet. */
 void setUp(void)
@@ -34,7 +37,8 @@ static mpu6500_sample_t convert_x(int16_t accel, int16_t gyro, uint32_t range_id
     const mpu6500_raw_t raw = {.accel_x = accel, .gyro_x = gyro};
     mpu6500_sample_t sample = {0};
 
-    TEST_ASSERT_TRUE(mpu6500_to_units(&raw, s_accel_ranges[range_idx], s_gyro_ranges[range_idx], &sample));
+    TEST_ASSERT_TRUE(
+        mpu6500_to_units(&raw, s_accel_ranges[range_idx], s_gyro_ranges[range_idx], &s_no_offset, &sample));
     return sample;
 }
 
@@ -116,7 +120,7 @@ static void test_each_axis_is_converted_separately(void)
         .accel_x = 4096, .accel_y = -8192, .accel_z = 12288, .gyro_x = 328, .gyro_y = -656, .gyro_z = 984};
     mpu6500_sample_t sample = {0};
 
-    TEST_ASSERT_TRUE(mpu6500_to_units(&raw, MPU6500_ACCEL_RANGE_8G, MPU6500_GYRO_RANGE_1000DPS, &sample));
+    TEST_ASSERT_TRUE(mpu6500_to_units(&raw, MPU6500_ACCEL_RANGE_8G, MPU6500_GYRO_RANGE_1000DPS, &s_no_offset, &sample));
 
     TEST_ASSERT_EQUAL_INT32(1000, sample.accel_x_mg);
     TEST_ASSERT_EQUAL_INT32(-2000, sample.accel_y_mg);
@@ -147,7 +151,7 @@ static void test_every_input_is_rounded_to_nearest(void)
         for (int32_t counts = INT16_MIN; counts <= INT16_MAX; counts++) {
             const mpu6500_raw_t raw = {.accel_x = (int16_t)counts, .gyro_x = (int16_t)counts};
             mpu6500_sample_t sample = {0};
-            const bool ok = mpu6500_to_units(&raw, s_accel_ranges[i], s_gyro_ranges[i], &sample);
+            const bool ok = mpu6500_to_units(&raw, s_accel_ranges[i], s_gyro_ranges[i], &s_no_offset, &sample);
 
             if ((!ok) || (!is_nearest(counts, accel_lsb[i], sample.accel_x_mg)) ||
                 (!is_nearest(counts, gyro_lsb_per_10dps[i], sample.gyro_x_centi_dps))) {
@@ -168,8 +172,9 @@ static void test_unknown_range_is_rejected(void)
     const mpu6500_raw_t raw = {.accel_x = 4096, .gyro_x = 328};
     mpu6500_sample_t sample = {.accel_x_mg = 11, .gyro_x_centi_dps = 22};
 
-    TEST_ASSERT_FALSE(mpu6500_to_units(&raw, (mpu6500_accel_range_t)4, MPU6500_GYRO_RANGE_250DPS, &sample));
-    TEST_ASSERT_FALSE(mpu6500_to_units(&raw, MPU6500_ACCEL_RANGE_2G, (mpu6500_gyro_range_t)4, &sample));
+    TEST_ASSERT_FALSE(
+        mpu6500_to_units(&raw, (mpu6500_accel_range_t)4, MPU6500_GYRO_RANGE_250DPS, &s_no_offset, &sample));
+    TEST_ASSERT_FALSE(mpu6500_to_units(&raw, MPU6500_ACCEL_RANGE_2G, (mpu6500_gyro_range_t)4, &s_no_offset, &sample));
     TEST_ASSERT_EQUAL_INT32(11, sample.accel_x_mg);
     TEST_ASSERT_EQUAL_INT32(22, sample.gyro_x_centi_dps);
 }
@@ -187,7 +192,7 @@ static void test_ranges_are_independent(void)
         for (uint32_t g = 0U; g < RANGE_COUNT; g++) {
             mpu6500_sample_t sample = {0};
 
-            TEST_ASSERT_TRUE(mpu6500_to_units(&raw, s_accel_ranges[a], s_gyro_ranges[g], &sample));
+            TEST_ASSERT_TRUE(mpu6500_to_units(&raw, s_accel_ranges[a], s_gyro_ranges[g], &s_no_offset, &sample));
             TEST_ASSERT_EQUAL_INT32(accel_mg[a], sample.accel_x_mg);
             TEST_ASSERT_EQUAL_INT32(gyro_centi_dps[g], sample.gyro_x_centi_dps);
         }
@@ -243,6 +248,101 @@ static void test_convert_rejects_bad_arguments_and_state(void)
     TEST_ASSERT_EQUAL_INT32(22, sample.gyro_x_centi_dps);
 }
 
+/* Offsets 100, -200, 300 at 1000 deg/s. (428 - 100), (-856 + 200), (1284 - 300) = 328, -656, 984 counts = 10, -20,
+ * 30 deg/s. The acceleration must not change. */
+/* Verifies: SRS-MPU-015 */
+static void test_gyro_offset_is_subtracted(void)
+{
+    const mpu6500_raw_t raw = {
+        .accel_x = 4096, .accel_y = 4096, .accel_z = 4096, .gyro_x = 428, .gyro_y = -856, .gyro_z = 1284};
+    mpu6500_t sensor = initialised_sensor();
+    mpu6500_sample_t sample = {0};
+
+    sensor.gyro_range = MPU6500_GYRO_RANGE_1000DPS;
+    sensor.gyro_offset = (mpu6500_gyro_offset_t){.axis = {100, -200, 300}};
+
+    TEST_ASSERT_EQUAL(ESP_OK, mpu6500_convert(&sensor, &raw, &sample));
+    TEST_ASSERT_EQUAL_INT32(1000, sample.gyro_x_centi_dps);
+    TEST_ASSERT_EQUAL_INT32(-2000, sample.gyro_y_centi_dps);
+    TEST_ASSERT_EQUAL_INT32(3000, sample.gyro_z_centi_dps);
+    TEST_ASSERT_EQUAL_INT32(1000, sample.accel_x_mg);
+    TEST_ASSERT_EQUAL_INT32(1000, sample.accel_y_mg);
+    TEST_ASSERT_EQUAL_INT32(1000, sample.accel_z_mg);
+}
+
+/* Largest differences: 32767 + 32768 = 65535 and -32768 - 32767 = -65535 counts. 65535 / 16.4 * 100 = 399603.66. */
+/* Verifies: SRS-MPU-015 */
+static void test_gyro_offset_does_not_overflow(void)
+{
+    const mpu6500_raw_t raw = {.gyro_x = INT16_MAX, .gyro_y = INT16_MIN};
+    const mpu6500_gyro_offset_t offset = {.axis = {INT16_MIN, INT16_MAX, 0}};
+    mpu6500_sample_t sample = {0};
+
+    TEST_ASSERT_TRUE(mpu6500_to_units(&raw, MPU6500_ACCEL_RANGE_8G, MPU6500_GYRO_RANGE_2000DPS, &offset, &sample));
+    TEST_ASSERT_EQUAL_INT32(399604, sample.gyro_x_centi_dps);
+    TEST_ASSERT_EQUAL_INT32(-399604, sample.gyro_y_centi_dps);
+    TEST_ASSERT_EQUAL_INT32(0, sample.gyro_z_centi_dps);
+}
+
+/* 1 deg/s = 131, 65.5, 32.8, 16.4 counts, rounded: 131, 66, 33, 16. */
+/* Verifies: SRS-MPU-014 */
+static void test_limit_in_counts(void)
+{
+    static const int32_t one_dps[RANGE_COUNT] = {131, 66, 33, 16};
+    int32_t counts = 77;
+
+    TEST_ASSERT_FALSE(mpu6500_gyro_to_counts(-1, MPU6500_GYRO_RANGE_250DPS, &counts));
+    TEST_ASSERT_FALSE(mpu6500_gyro_to_counts(200001, MPU6500_GYRO_RANGE_250DPS, &counts));
+    TEST_ASSERT_FALSE(mpu6500_gyro_to_counts(100, (mpu6500_gyro_range_t)4, &counts));
+    TEST_ASSERT_EQUAL_INT32(77, counts);
+
+    for (uint32_t i = 0U; i < RANGE_COUNT; i++) {
+        TEST_ASSERT_TRUE(mpu6500_gyro_to_counts(100, s_gyro_ranges[i], &counts));
+        TEST_ASSERT_EQUAL_INT32(one_dps[i], counts);
+    }
+    TEST_ASSERT_TRUE(mpu6500_gyro_to_counts(200000, MPU6500_GYRO_RANGE_250DPS, &counts));
+    TEST_ASSERT_EQUAL_INT32(262000, counts);
+}
+
+/* Only the checks before the first bus access: the sampling itself is tested on the board. */
+/* Verifies: SRS-MPU-006 */
+static void test_calibrate_rejects_bad_arguments_and_state(void)
+{
+    const mpu6500_gyro_calib_config_t good = {.samples = 1U, .max_spread_centi_dps = 100, .max_offset_centi_dps = 2000};
+    mpu6500_gyro_calib_config_t no_samples = good;
+    mpu6500_gyro_calib_config_t bad_spread = good;
+    mpu6500_gyro_calib_config_t bad_offset = good;
+    mpu6500_t sensor = initialised_sensor();
+    mpu6500_t detached = initialised_sensor();
+
+    detached.dev = NULL;
+    no_samples.samples = 0U;
+    bad_spread.max_spread_centi_dps = -1;
+    bad_offset.max_offset_centi_dps = 200001;
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, mpu6500_calibrate_gyro(NULL, &good));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, mpu6500_calibrate_gyro(&sensor, NULL));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, mpu6500_calibrate_gyro(&detached, &good));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, mpu6500_calibrate_gyro(&sensor, &no_samples));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, mpu6500_calibrate_gyro(&sensor, &bad_spread));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, mpu6500_calibrate_gyro(&sensor, &bad_offset));
+}
+
+/* A new init must not keep the offset of an earlier calibration. NULL as config ends init before any bus access. */
+/* Verifies: SRS-MPU-006, SRS-MPU-015 */
+static void test_init_clears_gyro_offset(void)
+{
+    mpu6500_t sensor = initialised_sensor();
+
+    sensor.gyro_offset = (mpu6500_gyro_offset_t){.axis = {100, -200, 300}};
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, mpu6500_init(&sensor, NULL));
+    TEST_ASSERT_NULL(sensor.dev);
+    TEST_ASSERT_EQUAL_INT16(0, sensor.gyro_offset.axis[0]);
+    TEST_ASSERT_EQUAL_INT16(0, sensor.gyro_offset.axis[1]);
+    TEST_ASSERT_EQUAL_INT16(0, sensor.gyro_offset.axis[2]);
+}
+
 void app_main(void)
 {
     UNITY_BEGIN();
@@ -256,5 +356,11 @@ void app_main(void)
     RUN_TEST(test_ranges_are_independent);
     RUN_TEST(test_convert_uses_ranges_of_the_sensor);
     RUN_TEST(test_convert_rejects_bad_arguments_and_state);
+    RUN_TEST(test_gyro_offset_is_subtracted);
+    RUN_TEST(test_gyro_offset_does_not_overflow);
+    RUN_TEST(test_limit_in_counts);
+    RUN_TEST(test_calibrate_rejects_bad_arguments_and_state);
+    RUN_TEST(test_init_clears_gyro_offset);
+    run_mpu6500_calib_tests();
     (void)UNITY_END();
 }

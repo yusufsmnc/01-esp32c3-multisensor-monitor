@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the failing step.
 - MPU-6500 unit conversion: acceleration in mg and angular rate in 0.01 °/s, integer arithmetic, rounded to nearest, for
   every configurable range; logged once per second next to the raw counts. Unit tests in `test/mpu6500_convert_qemu/`.
+- MPU-6500 gyroscope zero calibration at boot: 100 samples at rest are averaged and subtracted from every sample. Rejected
+  if the board moves or the offset is implausible; a failed attempt is repeated (at most 5 attempts of about 1 s each); each sample
+  line shows `calibrated=0|1`.
 - No I2C transfer, including the boot scan, before 100 ms after the start of `esp_timer`: the MPU-6500 needs up to
   100 ms after power-up for register access (SRS-APP-005).
 

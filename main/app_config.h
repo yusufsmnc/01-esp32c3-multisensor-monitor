@@ -89,6 +89,19 @@
 #define APP_MPU6500_ACCEL_RANGE (MPU6500_ACCEL_RANGE_8G)
 #define APP_MPU6500_GYRO_RANGE  (MPU6500_GYRO_RANGE_1000DPS)
 
+/*
+ * Gyroscope zero calibration at boot (SRS-APP-008): 100 samples at 100 Hz, so the boot takes about 1 s longer per
+ * attempt. A failed calibration is repeated: one boot with the board on the desk was rejected with a spread of 61
+ * counts (2026-12-13). Assumed cause, not confirmed: pressing RESET moved the board.
+ * The limits come from 92 samples of the project's module at rest (2026-12-13, +/-1000 deg/s): the largest spread was
+ * 15 counts = 0.46 deg/s, the largest average 270 counts = 8.2 deg/s. The offset limit leaves room for the drift with
+ * temperature (PS 3.1: 0.24 deg/s per degC); the typical offset in PS 3.1 is only 5 deg/s.
+ */
+#define APP_MPU6500_CALIB_ATTEMPTS             (5U)
+#define APP_MPU6500_CALIB_SAMPLES              (100U)
+#define APP_MPU6500_CALIB_MAX_SPREAD_CENTI_DPS (100)  /**< 1 deg/s. */
+#define APP_MPU6500_CALIB_MAX_OFFSET_CENTI_DPS (2000) /**< 20 deg/s. */
+
 /**
  * Earliest esp_timer time of the first I2C transfer. The MPU-6500 needs up to 100 ms after power-up for register
  * access (PS-MPU-6500A rev. 1.1, section 3.3). esp_timer starts after power-up, so the real margin is larger.

@@ -1,7 +1,7 @@
 /**
  * @file mpu6500.c
  * @brief MPU-6500 driver (Step 6): attach, identity check, settings, clearing of leftover registers, raw data,
- *        conversion to physical units (mpu6500_convert.c).
+ *        gyroscope calibration (mpu6500_calib.c), conversion to physical units (mpu6500_convert.c).
  *
  * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
@@ -11,6 +11,9 @@
 #include <stddef.h>
 
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "mpu6500_calib.h"
 
 static const char *const TAG = "mpu6500";
 
@@ -59,6 +62,9 @@ _Static_assert(MPU6500_SETTINGS_LEN == (MPU6500_IDX_ACCEL_CONFIG2 + 1U), "settin
 #define MPU6500_CONFIG_DLPF_41HZ (0x03U)
 /** ACCEL_CONFIG2: A_DLPF_CFG = 3, accelerometer bandwidth 41 Hz at 1 kHz, filter not bypassed (RM 4.8). */
 #define MPU6500_ACCEL_CONFIG2_DLPF_41HZ (0x03U)
+
+/** Wait before the first calibration sample: gyroscope start-up from sleep is 35 ms typical (PS 3.1), plus margin. */
+#define MPU6500_GYRO_START_UP_MS (50U)
 
 /** Every gyroscope offset byte: no offset added by the sensor (RM 4.3). */
 #define MPU6500_GYRO_OFFSET_NONE (0x00U)
@@ -364,7 +370,7 @@ static esp_err_t setup_registers(const mpu6500_t *sensor, uint16_t addr)
     return err;
 }
 
-/* Implements: SRS-MPU-005, SRS-MPU-006 */
+/* Implements: SRS-MPU-005, SRS-MPU-006, SRS-MPU-015 (offset 0 before a calibration) */
 esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
 {
     esp_err_t err = ESP_OK;
@@ -373,6 +379,7 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
     if (sensor != NULL) {
         sensor->dev = NULL;
         sensor->who_am_i = 0U;
+        sensor->gyro_offset = (mpu6500_gyro_offset_t){0};
     }
 
     /* || short-circuits: cfg is only read when it is not NULL. */
@@ -444,7 +451,78 @@ esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw)
     return err;
 }
 
-/* Implements: SRS-MPU-006, SRS-MPU-010 */
+/**
+ * @brief Log the calibration result. The smallest and largest counts show why a calibration was rejected.
+ *
+ * Implements: SRS-MPU-013, SRS-MPU-014 (reporting)
+ */
+static void log_calibration(const mpu6500_gyro_calib_t *calib, const mpu6500_gyro_offset_t *offset, esp_err_t err)
+{
+    // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+    ESP_LOGI(TAG, "calib: samples=%u min_x=%d max_x=%d min_y=%d max_y=%d min_z=%d max_z=%d", (unsigned)calib->count,
+             (int)calib->min[0], (int)calib->max[0], (int)calib->min[1], (int)calib->max[1], (int)calib->min[2],
+             (int)calib->max[2]);
+
+    if (err == ESP_OK) {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGI(TAG, "calib: done offset_x=%d offset_y=%d offset_z=%d", (int)offset->axis[0], (int)offset->axis[1],
+                 (int)offset->axis[2]);
+    } else {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGW(TAG, "calib: rejected, sensor moved or offset too large (err=%s/0x%x)", esp_err_to_name(err),
+                 (unsigned)err);
+    }
+}
+
+/* Implements: SRS-MPU-006, SRS-MPU-013, SRS-MPU-014 */
+esp_err_t mpu6500_calibrate_gyro(mpu6500_t *sensor, const mpu6500_gyro_calib_config_t *cfg)
+{
+    esp_err_t err = ESP_OK;
+    mpu6500_gyro_calib_limits_t limits = {0};
+
+    if ((sensor == NULL) || (cfg == NULL)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (sensor->dev == NULL) {
+        err = ESP_ERR_INVALID_STATE;
+    } else if (cfg->samples == 0U) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (!mpu6500_gyro_calib_make_limits(cfg->max_spread_centi_dps, cfg->max_offset_centi_dps, sensor->gyro_range,
+                                               &limits)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else {
+        mpu6500_gyro_calib_t calib;
+
+        mpu6500_gyro_calib_start(&calib);
+        vTaskDelay(pdMS_TO_TICKS(MPU6500_GYRO_START_UP_MS));
+
+        uint16_t taken = 0U;
+        while ((taken < cfg->samples) && (err == ESP_OK)) {
+            mpu6500_raw_t raw = {0};
+
+            vTaskDelay(pdMS_TO_TICKS(MPU6500_SAMPLE_PERIOD_MS));
+            err = mpu6500_read_raw(sensor, &raw);
+            if (err == ESP_OK) {
+                mpu6500_gyro_calib_add(&calib, &raw);
+            }
+            taken++;
+        }
+
+        if (err == ESP_OK) {
+            if (!mpu6500_gyro_calib_finish(&calib, &limits, &sensor->gyro_offset)) {
+                err = ESP_FAIL;
+            }
+            log_calibration(&calib, &sensor->gyro_offset, err);
+        } else {
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGW(TAG, "calib: read failed samples=%u (err=%s/0x%x)", (unsigned)calib.count, esp_err_to_name(err),
+                     (unsigned)err);
+        }
+    }
+
+    return err;
+}
+
+/* Implements: SRS-MPU-006, SRS-MPU-010, SRS-MPU-015 */
 esp_err_t mpu6500_convert(const mpu6500_t *sensor, const mpu6500_raw_t *raw, mpu6500_sample_t *sample)
 {
     esp_err_t err = ESP_OK;
@@ -453,7 +531,7 @@ esp_err_t mpu6500_convert(const mpu6500_t *sensor, const mpu6500_raw_t *raw, mpu
         err = ESP_ERR_INVALID_ARG;
     } else if (sensor->dev == NULL) {
         err = ESP_ERR_INVALID_STATE; /* No init, so the scale of the raw values is unknown. */
-    } else if (!mpu6500_to_units(raw, sensor->accel_range, sensor->gyro_range, sample)) {
+    } else if (!mpu6500_to_units(raw, sensor->accel_range, sensor->gyro_range, &sensor->gyro_offset, sample)) {
         err = ESP_ERR_INVALID_STATE; /* mpu6500_init() accepts only valid ranges: the instance was overwritten. */
     } else {
         /* Converted. */

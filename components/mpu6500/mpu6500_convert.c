@@ -59,15 +59,16 @@ static int16_t be16_signed(uint8_t high, uint8_t low)
  *
  * C division truncates toward zero, so half the divisor is added with the sign of the product. Rounding is then the
  * same for +x and -x and adds no bias to a signal around zero.
- * No overflow: |raw * units| <= 32768 * 1000, and adding lsb / 2 (at most 8192) stays far below INT32_MAX.
+ * No overflow: |raw * units| <= 65535 * 1000, and adding lsb / 2 (at most 8192) stays far below INT32_MAX.
  *
+ * @param raw   Counts, at most 65535 in magnitude (an int16_t value minus an int16_t offset).
  * @param lsb Sensitivity, greater than 0.
  *
  * Implements: SRS-MPU-010
  */
-static int32_t scale_rounded(int16_t raw, int32_t units, int32_t lsb)
+static int32_t scale_rounded(int32_t raw, int32_t units, int32_t lsb)
 {
-    const int32_t product = (int32_t)raw * units;
+    const int32_t product = raw * units;
     const int32_t half = lsb / 2;
 
     return (product >= 0) ? ((product + half) / lsb) : ((product - half) / lsb);
@@ -84,13 +85,44 @@ void mpu6500_decode(const uint8_t data[MPU6500_DATA_LEN], mpu6500_raw_t *raw)
     raw->gyro_z = be16_signed(data[MPU6500_IDX_GYRO_Z], data[MPU6500_IDX_GYRO_Z + 1U]);
 }
 
-/* Implements: SRS-MPU-010 */
-bool mpu6500_to_units(const mpu6500_raw_t *raw, mpu6500_accel_range_t accel_range, mpu6500_gyro_range_t gyro_range,
-                      mpu6500_sample_t *sample)
+/**
+ * @brief Gyroscope sensitivity in LSB per 10 deg/s.
+ * @return 0 if the range is not one of the enum values.
+ *
+ * Implements: SRS-MPU-010, SRS-MPU-014 (helper)
+ */
+static int32_t gyro_lsb_per_10dps(mpu6500_gyro_range_t gyro_range)
 {
-    bool valid = true;
+    int32_t lsb = 0;
+
+    switch (gyro_range) {
+        case MPU6500_GYRO_RANGE_250DPS:
+            lsb = GYRO_LSB_PER_10DPS_250;
+            break;
+        case MPU6500_GYRO_RANGE_500DPS:
+            lsb = GYRO_LSB_PER_10DPS_500;
+            break;
+        case MPU6500_GYRO_RANGE_1000DPS:
+            lsb = GYRO_LSB_PER_10DPS_1000;
+            break;
+        case MPU6500_GYRO_RANGE_2000DPS:
+            lsb = GYRO_LSB_PER_10DPS_2000;
+            break;
+        default:
+            lsb = 0;
+            break;
+    }
+
+    return lsb;
+}
+
+/* Implements: SRS-MPU-010, SRS-MPU-015 */
+bool mpu6500_to_units(const mpu6500_raw_t *raw, mpu6500_accel_range_t accel_range, mpu6500_gyro_range_t gyro_range,
+                      const mpu6500_gyro_offset_t *offset, mpu6500_sample_t *sample)
+{
+    const int32_t gyro_lsb = gyro_lsb_per_10dps(gyro_range);
+    bool valid = (gyro_lsb > 0);
     int32_t accel_lsb = 0;
-    int32_t gyro_lsb = 0;
 
     switch (accel_range) {
         case MPU6500_ACCEL_RANGE_2G:
@@ -110,31 +142,32 @@ bool mpu6500_to_units(const mpu6500_raw_t *raw, mpu6500_accel_range_t accel_rang
             break;
     }
 
-    switch (gyro_range) {
-        case MPU6500_GYRO_RANGE_250DPS:
-            gyro_lsb = GYRO_LSB_PER_10DPS_250;
-            break;
-        case MPU6500_GYRO_RANGE_500DPS:
-            gyro_lsb = GYRO_LSB_PER_10DPS_500;
-            break;
-        case MPU6500_GYRO_RANGE_1000DPS:
-            gyro_lsb = GYRO_LSB_PER_10DPS_1000;
-            break;
-        case MPU6500_GYRO_RANGE_2000DPS:
-            gyro_lsb = GYRO_LSB_PER_10DPS_2000;
-            break;
-        default:
-            valid = false;
-            break;
-    }
-
     if (valid) {
+        /* int32_t: the difference of two int16_t values does not fit int16_t. */
+        const int32_t gyro[MPU6500_GYRO_AXES] = {(int32_t)raw->gyro_x - (int32_t)offset->axis[0],
+                                                 (int32_t)raw->gyro_y - (int32_t)offset->axis[1],
+                                                 (int32_t)raw->gyro_z - (int32_t)offset->axis[2]};
+
         sample->accel_x_mg = scale_rounded(raw->accel_x, ACCEL_UNITS_PER_G, accel_lsb);
         sample->accel_y_mg = scale_rounded(raw->accel_y, ACCEL_UNITS_PER_G, accel_lsb);
         sample->accel_z_mg = scale_rounded(raw->accel_z, ACCEL_UNITS_PER_G, accel_lsb);
-        sample->gyro_x_centi_dps = scale_rounded(raw->gyro_x, GYRO_UNITS_PER_10DPS, gyro_lsb);
-        sample->gyro_y_centi_dps = scale_rounded(raw->gyro_y, GYRO_UNITS_PER_10DPS, gyro_lsb);
-        sample->gyro_z_centi_dps = scale_rounded(raw->gyro_z, GYRO_UNITS_PER_10DPS, gyro_lsb);
+        sample->gyro_x_centi_dps = scale_rounded(gyro[0], GYRO_UNITS_PER_10DPS, gyro_lsb);
+        sample->gyro_y_centi_dps = scale_rounded(gyro[1], GYRO_UNITS_PER_10DPS, gyro_lsb);
+        sample->gyro_z_centi_dps = scale_rounded(gyro[2], GYRO_UNITS_PER_10DPS, gyro_lsb);
+    }
+
+    return valid;
+}
+
+/* Implements: SRS-MPU-014 (limits in physical units) */
+bool mpu6500_gyro_to_counts(int32_t centi_dps, mpu6500_gyro_range_t gyro_range, int32_t *counts)
+{
+    const int32_t lsb = gyro_lsb_per_10dps(gyro_range);
+    const bool valid = (lsb > 0) && (centi_dps >= 0) && (centi_dps <= MPU6500_GYRO_MAX_CENTI_DPS);
+
+    if (valid) {
+        /* At most 200000 * 1310 = 262 000 000: no overflow. */
+        *counts = ((centi_dps * lsb) + (GYRO_UNITS_PER_10DPS / 2)) / GYRO_UNITS_PER_10DPS;
     }
 
     return valid;
