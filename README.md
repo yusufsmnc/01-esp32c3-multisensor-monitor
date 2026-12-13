@@ -29,7 +29,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
 | 5 | BMP280 driver (temperature, pressure) | Done, tested on board; untested error paths are listed under Known issues and in [docs/SRS.md](docs/SRS.md) |
-| 6 | MPU-6500 driver | In progress (identity check, verified settings, raw readout) |
+| 6 | MPU-6500 driver | In progress (identity check, verified settings, raw readout, unit conversion) |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
 | 9 | Driver / app / config separation | Planned |
@@ -65,7 +65,7 @@ flowchart LR
     main --> i2c["app_i2c<br/>I²C master GPIO6/7, boot scan"]
     main --> log["ESP_LOGx<br/>USB-Serial/JTAG console"]
     main --> bmp["components/bmp280<br/>driver (I²C) + compensate (pure C)"]
-    main --> mpu["components/mpu6500<br/>driver (I²C): identity, settings, raw data"]
+    main --> mpu["components/mpu6500<br/>driver (I²C): identity, settings, raw data,<br/>unit conversion"]
     bmp -.->|bus handle| i2c
     mpu -.->|bus handle| i2c
     cfg["app_config.h<br/>pins, periods"] -.-> main
@@ -147,13 +147,15 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | MPU-6500 leftover registers (ADR-021): temporary test build leaves `user_ctrl=0x40 fifo_en=0x08` and gyro offsets `0x0101`; the normal build without a power cycle → `cleared user_ctrl=0x00 fifo_en=0x00 gyro_offset_x=0x0000 … match=1` (2026-12-13) | Pass (on board) |
 | MPU-6500 accelerometer offset registers → `x=0x110e y=0x15e4 z=0x223c`, identical after a power cycle (2026-12-13): not the documented 0x00, so never written | Pass (on board) |
 | MPU-6500 raw readout at ±8 g / ±1000 °/s (1 g = 4096 counts): at rest `accel_z` 4010…4042, x/y within ±110; turned over `accel_z=-4169`; gyro values grow when the board is moved (2026-12-13) | Pass (on board) |
+| MPU-6500 unit conversion at ±8 g / ±1000 °/s, board turned by hand: `accel_x_mg` -993…-1016, `accel_y_mg=-994`, `accel_z_mg` -1036…-1041 and 959…966 on the vertical axis (+X and +Y up not tried). All 84 logged values of 14 samples equal the values recomputed from the raw counts by `pc_tools/mpu6500_crosscheck.py` (2026-12-13) | Pass (on board) |
 | MPU-6500 SDA wire removed while running → `mpu6500: read failed (err=ESP_ERR_INVALID_RESPONSE/0x108)` once per second, BMP280 samples and heartbeat continue; after reconnecting the readings resume without re-init | Pass (on board) |
 | Sensor power-up wait: bus scan 120 ms after `i2c: init` (log timestamps) | Pass after a reset; cold start (USB unplugged and replugged) not tested yet |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
 ### Unit tests (QEMU, no board needed)
 
-`test/bmp280_compensate_qemu/` is a separate ESP-IDF app with Unity tests for the pure-C compensation
+Two separate ESP-IDF apps with Unity tests. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding and unit
+conversion (results at the end of this section). `test/bmp280_compensate_qemu/` tests the pure-C compensation
 (`components/bmp280/bmp280_compensate.c`). It builds the firmware's own `bmp280` component with the same RISC-V
 toolchain and runs in Espressif's QEMU `esp32c3` machine (ADR-016, `docs/adr/`). Its console is UART0, because QEMU
 does not show the firmware's USB-Serial/JTAG console.
@@ -179,6 +181,22 @@ copied from the firmware.
 Result 2026-12-03: `9 Tests 0 Failures 0 Ignored`. The pressure result is proven to stay below `UINT32_MAX` at compile time (`_Static_assert`). Not run in CI yet; coverage not measured. Board-level checks of
 the same code use `pc_tools/bmp280_crosscheck.py` (usage in the script header).
 
+`test/mpu6500_convert_qemu/` (`components/mpu6500/mpu6500_convert.c`) is run the same way. Expected values come from
+exact fractions computed in Python with the sensitivities of PS-MPU-6500A.
+
+| Test | Result |
+|---|---|
+| Decoding of 0x0000, 0x7FFF, 0x8000, 0xFFFF, byte order, temperature bytes skipped | Pass (QEMU) |
+| Zero, both range ends and rounding up and down in all four accelerometer and gyroscope ranges; exact ties for the accelerometer (the gyroscope has none) | Pass (QEMU) |
+| All 16 combinations of accelerometer and gyroscope range | Pass (QEMU) |
+| Every 16-bit input in every range is at most half an output unit off | Pass (QEMU) |
+| Each axis converted separately; an unknown range is rejected and leaves the output unchanged | Pass (QEMU) |
+| `mpu6500_convert()`: uses the ranges of the instance; NULL, missing init and an invalid stored range are rejected | Pass (QEMU) |
+
+Result 2026-12-13: `10 Tests 0 Failures 0 Ignored`. Two errors were built in on purpose to check the tests: wrong rounding
+of negative values makes 4 of the 10 tests fail, exchanged accelerometer and gyroscope ranges 2. Not run in CI; coverage
+not measured.
+
 ## Measurements
 
 Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
@@ -197,6 +215,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Step 6 task 2 (MPU-6500 settings, local build) | 93 928 B | 40 196 B | 51 827 B of 321 296 B (16.13 %) | 181 491 B |
 | Step 6 register clearing (ADR-021, local build) | 94 438 B | 40 396 B | 51 827 B of 321 296 B (16.13 %) | 182 201 B |
 | Step 6 raw readout (local build) | 94 894 B | 40 644 B | 51 827 B of 321 296 B (16.13 %) | 182 905 B |
+| Step 6 task 3b (MPU-6500 unit conversion, local build) | 95 398 B | 40 796 B | 51 835 B of 321 296 B (16.13 %) | 183 561 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -204,7 +223,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - Main task stack (4096 B): minimum free 3344 B (high-water mark, so at most 752 B used) during boot, button
   events and 9 s of heartbeat, on board. Leaves a large margin; the stack size is kept at the IDF default.
   With the I²C scan: 3344 B on the normal path, 3296 B when the scan fails with a timeout.
-  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B. With compensation (task 3c): 3212 B. With MPU-6500 init (Step 6 tasks 1 and 2): 3196 B. With the MPU-6500 raw readout: 3148 B.
+  With BMP280 init (task 3a, normal path): 3228 B. With a forced measurement every second (task 3b): 3212 B. With compensation (task 3c): 3212 B. With MPU-6500 init (Step 6 tasks 1 and 2): 3196 B. With the MPU-6500 raw readout: 3148 B. With unit conversion: 3148 B.
 - BMP280 forced measurement: start-to-result time 11.03–11.07 ms (`wait_us`, `esp_timer`, 10 samples on board) =
   one 10 ms loop period plus the status and data reads; the conversion itself (max. 6.4 ms, datasheet table 13)
   is not measured separately. Task 3c: 11.12–11.14 ms (18 samples).
@@ -235,8 +254,9 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   DEGRADED mode yet (Step 8, deviation DEV-004). Not tested on board: the read-timeout path (`ESP_ERR_NOT_FINISHED`
   for 30 ms) and a disconnect between start and read.
 - A failed MPU-6500 read is dropped in the same way and repeated with the next heartbeat (DEV-004).
-- If only the MPU-6500 loses power and comes back, it restarts with ±2 g / ±250 °/s and without filter: the raw values then
-  have the wrong scale and no error is reported. The check is planned (SRS-MPU-011).
+- If only the MPU-6500 loses power and comes back, it restarts with ±2 g / ±250 °/s and without filter: the raw
+  values then have another scale, the logged mg and 0.01 °/s are 4 times too large, and no error is reported.
+  The check is planned (SRS-MPU-011).
 
 ## Future work
 

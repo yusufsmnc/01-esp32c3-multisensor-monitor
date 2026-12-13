@@ -16,25 +16,10 @@
 
 #include "driver/i2c_master.h"
 #include "esp_err.h"
+#include "mpu6500_convert.h"
 
 /** Value of the WHO_AM_I register (RM 4.38): a fixed device ID, not the I2C address. An MPU-6050 reads 0x68. */
 #define MPU6500_WHO_AM_I_VALUE (0x70U)
-
-/** Accelerometer full-scale range (RM 4.7). A wider range avoids clipping, a narrower one has a finer resolution. */
-typedef enum {
-    MPU6500_ACCEL_RANGE_2G = 0, /**< 16384 LSB/g (PS 3.2) */
-    MPU6500_ACCEL_RANGE_4G,     /**< 8192 LSB/g */
-    MPU6500_ACCEL_RANGE_8G,     /**< 4096 LSB/g */
-    MPU6500_ACCEL_RANGE_16G     /**< 2048 LSB/g */
-} mpu6500_accel_range_t;
-
-/** Gyroscope full-scale range (RM 4.6). */
-typedef enum {
-    MPU6500_GYRO_RANGE_250DPS = 0, /**< 131 LSB/(deg/s) (PS 3.1) */
-    MPU6500_GYRO_RANGE_500DPS,     /**< 65.5 LSB/(deg/s) */
-    MPU6500_GYRO_RANGE_1000DPS,    /**< 32.8 LSB/(deg/s) */
-    MPU6500_GYRO_RANGE_2000DPS     /**< 16.4 LSB/(deg/s) */
-} mpu6500_gyro_range_t;
 
 /** Number of consecutive settings registers, 0x19..0x1D. */
 #define MPU6500_SETTINGS_LEN (5U)
@@ -60,17 +45,9 @@ typedef struct {
     int32_t timeout_ms;                     /**< Copied from the config. */
     uint8_t who_am_i;                       /**< Value read from register 0x75. */
     uint8_t settings[MPU6500_SETTINGS_LEN]; /**< Values written to registers 0x19..0x1D at init. */
+    mpu6500_accel_range_t accel_range;      /**< Copied from the config: scale of the raw acceleration. */
+    mpu6500_gyro_range_t gyro_range;        /**< Copied from the config: scale of the raw angular rate. */
 } mpu6500_t;
-
-/** One raw sample in sensor counts. The scale depends on the configured ranges. */
-typedef struct {
-    int16_t accel_x; /**< Acceleration, X axis. */
-    int16_t accel_y; /**< Acceleration, Y axis. */
-    int16_t accel_z; /**< Acceleration, Z axis. */
-    int16_t gyro_x;  /**< Angular rate, X axis. */
-    int16_t gyro_y;  /**< Angular rate, Y axis. */
-    int16_t gyro_z;  /**< Angular rate, Z axis. */
-} mpu6500_raw_t;
 
 /**
  * @brief Attach the sensor to the bus, verify its identity, write the measurement settings and read them back.
@@ -113,5 +90,20 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg);
  *         or the I2C driver error (see mpu6500_init()).
  */
 esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw);
+
+/**
+ * @brief Convert a raw sample to mg and 0.01 deg/s with the ranges configured at init. No bus access.
+ *
+ * Limitation: after a power loss of the sensor alone the result is wrong although ESP_OK is returned: up to 8 times
+ * too large (4 times at 8 g / 1000 deg/s), because the sensor is back at 2 g / 250 deg/s (see
+ * mpu6500_read_raw(), SRS-MPU-011).
+ *
+ * @param[in]  sensor Instance initialised by mpu6500_init(), the one that delivered @p raw.
+ * @param[in]  raw    Sample from mpu6500_read_raw().
+ * @param[out] sample Result; written only on ESP_OK.
+ * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, or ESP_ERR_INVALID_STATE if the sensor is not initialised or its
+ *         stored ranges are not valid.
+ */
+esp_err_t mpu6500_convert(const mpu6500_t *sensor, const mpu6500_raw_t *raw, mpu6500_sample_t *sample);
 
 #endif /* MPU6500_H */
