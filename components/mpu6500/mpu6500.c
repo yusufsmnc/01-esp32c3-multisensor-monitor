@@ -1,6 +1,6 @@
 /**
  * @file mpu6500.c
- * @brief MPU-6500 driver (Step 6): attach, identity check, measurement settings, clearing of leftover registers.
+ * @brief MPU-6500 driver (Step 6): attach, identity check, settings, clearing of leftover registers, raw data.
  *
  * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
@@ -29,6 +29,16 @@ static const char *const TAG = "mpu6500";
 #define MPU6500_IDX_ACCEL_CONFIG  (3U)
 #define MPU6500_IDX_ACCEL_CONFIG2 (4U)
 _Static_assert(MPU6500_SETTINGS_LEN == (MPU6500_IDX_ACCEL_CONFIG2 + 1U), "settings block length and indices differ");
+/** First data register, ACCEL_XOUT_H (RM 4.22..4.24). The block is 0x3B..0x48, every value high byte first. */
+#define MPU6500_REG_DATA_START (0x3BU)
+#define MPU6500_DATA_LEN       (14U)
+/** Position of the high byte of each value in the data block. Bytes 6 and 7 are the temperature, not used. */
+#define MPU6500_IDX_ACCEL_X (0U)
+#define MPU6500_IDX_ACCEL_Y (2U)
+#define MPU6500_IDX_ACCEL_Z (4U)
+#define MPU6500_IDX_GYRO_X  (8U)
+#define MPU6500_IDX_GYRO_Y  (10U)
+#define MPU6500_IDX_GYRO_Z  (12U)
 /** FIFO_EN: selects the data written to the FIFO (RM 4.11). */
 #define MPU6500_REG_FIFO_EN (0x23U)
 /** USER_CTRL: enables DMP, FIFO and the sensor's own I2C master (RM 4.33). */
@@ -246,13 +256,29 @@ static esp_err_t configure(const mpu6500_t *sensor)
 /**
  * @brief Combine two register bytes, high byte first, into one 16-bit value.
  *
- * Implements: SRS-MPU-016, SRS-MPU-017 (helper)
+ * Implements: SRS-MPU-009, SRS-MPU-016, SRS-MPU-017 (helper)
  */
 static uint16_t be16(uint8_t high, uint8_t low)
 {
     const uint32_t value = ((uint32_t)high << 8U) | (uint32_t)low;
 
     return (uint16_t)value;
+}
+
+/**
+ * @brief Decode a 16-bit two's complement value, high byte first, without an implementation-defined cast.
+ *
+ * Implements: SRS-MPU-009
+ */
+static int16_t be16_signed(uint8_t high, uint8_t low)
+{
+    int32_t value = (int32_t)be16(high, low);
+
+    if (value > INT16_MAX) {
+        value -= 65536; /* 2^16: 0x8000..0xFFFF are the values -32768..-1. */
+    }
+
+    return (int16_t)value;
 }
 
 /**
@@ -345,6 +371,34 @@ static esp_err_t log_accel_offsets(const mpu6500_t *sensor)
     return err;
 }
 
+/**
+ * @brief Run all register steps after the identity check. Logs which step failed.
+ * @return ESP_OK or the error of the first failing step.
+ *
+ * Implements: SRS-MPU-005 (error reporting)
+ */
+static esp_err_t setup_registers(const mpu6500_t *sensor, uint16_t addr)
+{
+    const char *step = "configure";
+    esp_err_t err = configure(sensor);
+
+    if (err == ESP_OK) {
+        step = "clear leftovers";
+        err = clear_leftovers(sensor);
+    }
+    if (err == ESP_OK) {
+        step = "accel offset read";
+        err = log_accel_offsets(sensor);
+    }
+    if (err != ESP_OK) {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGE(TAG, "init: %s failed addr=0x%02x (err=%s/0x%x)", step, (unsigned)addr, esp_err_to_name(err),
+                 (unsigned)err);
+    }
+
+    return err;
+}
+
 /* Implements: SRS-MPU-005, SRS-MPU-006 */
 esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
 {
@@ -383,19 +437,7 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
             err = check_identity(sensor, cfg->addr);
 
             if (err == ESP_OK) {
-                err = configure(sensor);
-
-                if (err == ESP_OK) {
-                    err = clear_leftovers(sensor);
-                }
-                if (err == ESP_OK) {
-                    err = log_accel_offsets(sensor);
-                }
-                if (err != ESP_OK) {
-                    // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-                    ESP_LOGE(TAG, "init: configure failed addr=0x%02x (err=%s/0x%x)", (unsigned)cfg->addr,
-                             esp_err_to_name(err), (unsigned)err);
-                }
+                err = setup_registers(sensor, cfg->addr);
             }
         }
 
@@ -408,6 +450,32 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
                 ESP_LOGW(TAG, "init: remove device failed (err=%s/0x%x)", esp_err_to_name(rm_err), (unsigned)rm_err);
             }
             sensor->dev = NULL;
+        }
+    }
+
+    return err;
+}
+
+/* Implements: SRS-MPU-006, SRS-MPU-008 */
+esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw)
+{
+    esp_err_t err = ESP_OK;
+
+    if ((sensor == NULL) || (raw == NULL)) {
+        err = ESP_ERR_INVALID_ARG;
+    } else if (sensor->dev == NULL) {
+        err = ESP_ERR_INVALID_STATE;
+    } else {
+        uint8_t data[MPU6500_DATA_LEN] = {0};
+
+        err = read_regs(sensor, MPU6500_REG_DATA_START, data, sizeof(data));
+        if (err == ESP_OK) {
+            raw->accel_x = be16_signed(data[MPU6500_IDX_ACCEL_X], data[MPU6500_IDX_ACCEL_X + 1U]);
+            raw->accel_y = be16_signed(data[MPU6500_IDX_ACCEL_Y], data[MPU6500_IDX_ACCEL_Y + 1U]);
+            raw->accel_z = be16_signed(data[MPU6500_IDX_ACCEL_Z], data[MPU6500_IDX_ACCEL_Z + 1U]);
+            raw->gyro_x = be16_signed(data[MPU6500_IDX_GYRO_X], data[MPU6500_IDX_GYRO_X + 1U]);
+            raw->gyro_y = be16_signed(data[MPU6500_IDX_GYRO_Y], data[MPU6500_IDX_GYRO_Y + 1U]);
+            raw->gyro_z = be16_signed(data[MPU6500_IDX_GYRO_Z], data[MPU6500_IDX_GYRO_Z + 1U]);
         }
     }
 

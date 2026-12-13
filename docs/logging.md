@@ -41,7 +41,7 @@ E (1234) button: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | `E` | A function is lost: init failed, peripheral unusable. | `led: init: gpio config failed (err=...)` |
 | `W` | Recoverable error or degraded operation; the system keeps running. | `app: led: set failed (err=...)` |
 | `I` | State changes and discrete events: boot info, init results, button events, mode changes; plus the 1 Hz heartbeat. | `app: alive: count=12 uptime_ms=12010 led=on` |
-| `D` | Periodic or detailed data (raw sensor values, every loop). | — (none yet) |
+| `D` | Detailed data more often than once per second (e.g. every loop). | — (none yet) |
 | `V` | Bus-level tracing during bring-up only. | — |
 
 Build configuration (`sdkconfig.defaults`): default **and** maximum level are INFO, so `D`/`V` calls
@@ -54,7 +54,8 @@ A failure that persists must not flood the console (and the console must not slo
 
 - A condition that repeats every loop is logged **on change** — once when it starts (with `err=`),
   once when it clears — plus a counter if needed. Applies to sensor reads from Step 5 onwards.
-- The only periodic `I` line is the heartbeat (≤ 1 Hz). The current `led: set failed` warning is
+- Periodic `I` lines are the heartbeat and one sample line per sensor, each at most 1 Hz. A failed sensor read warns at
+  the same rate instead of on change (deviation DEV-004, until Step 8). The current `led: set failed` warning is
   bounded to the heartbeat rate (1 Hz) because it is only attempted there.
 
 ## Current log lines
@@ -76,4 +77,5 @@ A failure that persists must not flood the console (and the console must not slo
 | `bmp280` | E / W | `init: <what> failed addr=0x<hh> (err=...)`, `init: BME280 found …`, `init: unknown chip_id=0x<hh> …`, `init: read-back mismatch …` / `init: remove device failed (err=...)` |
 | `app` | I / W | `bmp280: sample temp_centi_c=<n> press_pa=<n> adc_t=<n> adc_p=<n> tries=<n> wait_us=<n>` / `bmp280: start\|read\|compensate failed … (err=...)` |
 | `mpu6500` | I | `init: who_am_i=0x<hh> addr=0x<hh>`, `init: readback pwr_mgmt_1=0x<hh> … accel_config2=0x<hh> match=<0\|1>`, `init: cleared user_ctrl=0x<hh> fifo_en=0x<hh> gyro_offset_x=0x<hhhh> … match=<0\|1>`, `init: accel offset registers x=0x<hhhh> y=0x<hhhh> z=0x<hhhh>` |
-| `mpu6500` | E / W | `init: add device\|who_am_i read\|configure failed addr=0x<hh> (err=...)`, `init: unknown who_am_i=0x<hh> expected=0x<hh> addr=0x<hh> (err=...)` / `init: remove device failed (err=...)` |
+| `mpu6500` | E / W | `init: add device\|who_am_i read\|configure\|clear leftovers\|accel offset read failed addr=0x<hh> (err=...)`, `init: unknown who_am_i=0x<hh> expected=0x<hh> addr=0x<hh> (err=...)` / `init: remove device failed (err=...)` |
+| `app` | I / W | `mpu6500: raw accel_x=<n> … gyro_z=<n>` (sensor counts) / `mpu6500: read failed (err=...)` |

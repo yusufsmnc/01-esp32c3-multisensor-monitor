@@ -62,6 +62,16 @@ typedef struct {
     uint8_t settings[MPU6500_SETTINGS_LEN]; /**< Values written to registers 0x19..0x1D at init. */
 } mpu6500_t;
 
+/** One raw sample in sensor counts. The scale depends on the configured ranges. */
+typedef struct {
+    int16_t accel_x; /**< Acceleration, X axis. */
+    int16_t accel_y; /**< Acceleration, Y axis. */
+    int16_t accel_z; /**< Acceleration, Z axis. */
+    int16_t gyro_x;  /**< Angular rate, X axis. */
+    int16_t gyro_y;  /**< Angular rate, Y axis. */
+    int16_t gyro_z;  /**< Angular rate, Z axis. */
+} mpu6500_raw_t;
+
 /**
  * @brief Attach the sensor to the bus, verify its identity, write the measurement settings and read them back.
  *
@@ -87,5 +97,21 @@ typedef struct {
  *         On any error the sensor is left detached (sensor->dev == NULL).
  */
 esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg);
+
+/**
+ * @brief Read acceleration and angular rate of all axes in one burst.
+ *
+ * Blocks for one I2C transfer, bounded by timeout_ms. Does not wait for new data: the sensor updates its registers at
+ * 100 Hz, so calls less than 10 ms apart can return the same sample.
+ *
+ * Limitation: a sensor that lost power after mpu6500_init() answers with ESP_OK, but at 2 g / 250 deg/s and without
+ * filter. This is not detected yet (SRS-MPU-011).
+ *
+ * @param[in]  sensor Instance initialised by mpu6500_init().
+ * @param[out] raw    Raw sample; written only on ESP_OK.
+ * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, ESP_ERR_INVALID_STATE if the sensor is not initialised,
+ *         or the I2C driver error (see mpu6500_init()).
+ */
+esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw);
 
 #endif /* MPU6500_H */
