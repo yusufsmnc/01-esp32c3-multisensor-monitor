@@ -146,10 +146,38 @@ static void handle_button_event(app_button_event_t evt)
 }
 
 /**
+ * Calibrates the gyroscope zero at boot. Blocks for about 1 s per attempt, before the main loop starts.
+ * A rejected calibration (sensor moved) and a failed I2C transfer are repeated. The driver logs every attempt.
+ * Returns false if no attempt succeeded: the offset stays 0 and the data is still usable, marked calibrated=0.
+ * Implements: SRS-APP-008 */
+static bool mpu_calibrate(mpu6500_t *mpu)
+{
+    const mpu6500_gyro_calib_config_t cfg = {.samples = APP_MPU6500_CALIB_SAMPLES,
+                                             .max_spread_centi_dps = APP_MPU6500_CALIB_MAX_SPREAD_CENTI_DPS,
+                                             .max_offset_centi_dps = APP_MPU6500_CALIB_MAX_OFFSET_CENTI_DPS};
+    esp_err_t err = ESP_FAIL;
+    uint32_t attempts = 0U;
+
+    while ((err != ESP_OK) && (attempts < APP_MPU6500_CALIB_ATTEMPTS)) {
+        err = mpu6500_calibrate_gyro(mpu, &cfg);
+        attempts++;
+    }
+
+    if (err != ESP_OK) {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGW(TAG, "mpu6500: not calibrated attempts=%" PRIu32 " (err=%s/0x%x)", attempts, esp_err_to_name(err),
+                 (unsigned)err);
+    }
+
+    return (err == ESP_OK);
+}
+
+/**
  * Reads one MPU-6500 sample, converts it and logs it. Called with every heartbeat; blocks for one I2C transfer.
  * A failed read is logged and dropped, the next heartbeat reads again.
- * Implements: SRS-APP-006, SRS-APP-007 */
-static void mpu_sample(const mpu6500_t *mpu)
+ * calibrated: whether the boot calibration succeeded; only logged.
+ * Implements: SRS-APP-006, SRS-APP-007, SRS-APP-008 */
+static void mpu_sample(const mpu6500_t *mpu, bool calibrated)
 {
     mpu6500_raw_t raw = {0};
     mpu6500_sample_t sample = {0};
@@ -162,13 +190,15 @@ static void mpu_sample(const mpu6500_t *mpu)
     }
 
     if (err == ESP_OK) {
-        /* The raw counts stay in the log so that the conversion can be recomputed on a PC from the same input. */
+        /* The raw counts (without offset correction) stay in the log so that the conversion can be recomputed on a PC
+         * from the same input. */
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG,
                  "mpu6500: sample accel_x_mg=%" PRId32 " accel_y_mg=%" PRId32 " accel_z_mg=%" PRId32
-                 " gyro_x_centi_dps=%" PRId32 " gyro_y_centi_dps=%" PRId32 " gyro_z_centi_dps=%" PRId32,
+                 " gyro_x_centi_dps=%" PRId32 " gyro_y_centi_dps=%" PRId32 " gyro_z_centi_dps=%" PRId32
+                 " calibrated=%d",
                  sample.accel_x_mg, sample.accel_y_mg, sample.accel_z_mg, sample.gyro_x_centi_dps,
-                 sample.gyro_y_centi_dps, sample.gyro_z_centi_dps);
+                 sample.gyro_y_centi_dps, sample.gyro_z_centi_dps, calibrated ? 1 : 0);
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGI(TAG, "mpu6500: raw accel_x=%d accel_y=%d accel_z=%d gyro_x=%d gyro_y=%d gyro_z=%d", (int)raw.accel_x,
                  (int)raw.accel_y, (int)raw.accel_z, (int)raw.gyro_x, (int)raw.gyro_y, (int)raw.gyro_z);
@@ -275,12 +305,12 @@ static void wait_sensor_power_up(void)
 /**
  * ESP-IDF entry point, called once by the startup code in the main task (priority 1, stack
  * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button and I2C bus, waits for the sensor
- * power-up time, scans the bus once and initialises the BMP280 and the MPU-6500. Then runs the 10 ms main loop
- * forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat (LED toggle + log) and the
- * start of a BMP280 forced measurement and one MPU-6500 read.
- * Never returns. Init failures are logged and the loop keeps running without that part.
+ * power-up time, scans the bus once and initialises the BMP280 and the MPU-6500 incl. gyroscope calibration. Then runs
+ * the 10 ms main loop forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat (LED
+ * toggle + log) and the start of a BMP280 forced measurement and one MPU-6500 read. Never returns. Init failures are
+ * logged and the loop keeps running without that part.
  *
- * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-006, SRS-APP-007
+ * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-006, SRS-APP-007, SRS-APP-008
  */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)
@@ -299,6 +329,7 @@ void app_main(void)
     static app_bmp_t s_bmp = {0};
     static mpu6500_t s_mpu = {0}; /* Static for the same reasons. */
     bool mpu_ok = false;          /* Set once at boot: no reads and no repeated errors without a sensor. */
+    bool mpu_calibrated = false;  /* Set once at boot by the gyroscope calibration. */
     if (app_i2c_init() == ESP_OK) {
         wait_sensor_power_up();         /* Before the scan: it already addresses the MPU-6500. */
         (void)app_i2c_scan(&i2c_found); /* Result and count already logged by the module. */
@@ -319,6 +350,10 @@ void app_main(void)
                                           .accel_range = APP_MPU6500_ACCEL_RANGE,
                                           .gyro_range = APP_MPU6500_GYRO_RANGE};
         mpu_ok = (mpu6500_init(&s_mpu, &mpu_cfg) == ESP_OK); /* Error already logged by the driver. */
+
+        if (mpu_ok) {
+            mpu_calibrated = mpu_calibrate(&s_mpu);
+        }
     }
     bool led_on = false;
 
@@ -342,7 +377,7 @@ void app_main(void)
         if (loops >= HEARTBEAT_LOOPS) {
             loops = 0U;
             if (mpu_ok) {
-                mpu_sample(&s_mpu);
+                mpu_sample(&s_mpu, mpu_calibrated);
             }
             bmp_start(&s_bmp);
             if (led_ok) {

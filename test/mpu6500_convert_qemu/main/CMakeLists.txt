@@ -1,5 +1,7 @@
 idf_component_register(
-    SRCS "test_mpu6500_convert.c"
+    SRCS "test_mpu6500_convert.c" "test_mpu6500_calib.c"
+    # The calibration header is private to the driver component; only this test app looks inside.
+    PRIV_INCLUDE_DIRS "../../../components/mpu6500/priv_include"
     PRIV_REQUIRES unity mpu6500
 )
 

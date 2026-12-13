@@ -12,6 +12,7 @@
 #ifndef MPU6500_H
 #define MPU6500_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "driver/i2c_master.h"
@@ -39,6 +40,16 @@ typedef struct {
     mpu6500_gyro_range_t gyro_range;   /**< Gyroscope full-scale range. */
 } mpu6500_config_t;
 
+/** Gyroscope calibration settings. Limits are in 0.01 deg/s, so they do not depend on the configured range. */
+typedef struct {
+    uint16_t samples;             /**< Samples to average, at least 1. Each takes about MPU6500_SAMPLE_PERIOD_MS. */
+    int32_t max_spread_centi_dps; /**< Largest accepted max - min per axis, 0..MPU6500_GYRO_MAX_CENTI_DPS. */
+    int32_t max_offset_centi_dps; /**< Largest accepted absolute average per axis, same value range. */
+} mpu6500_gyro_calib_config_t;
+
+/** Time between two samples of the sensor at the fixed rate of 100 Hz (ADR-020). */
+#define MPU6500_SAMPLE_PERIOD_MS (10U)
+
 /** Driver instance. Owned by the caller (static storage); fields are private to mpu6500.c. */
 typedef struct {
     i2c_master_dev_handle_t dev;            /**< NULL until mpu6500_init() succeeds. */
@@ -47,6 +58,7 @@ typedef struct {
     uint8_t settings[MPU6500_SETTINGS_LEN]; /**< Values written to registers 0x19..0x1D at init. */
     mpu6500_accel_range_t accel_range;      /**< Copied from the config: scale of the raw acceleration. */
     mpu6500_gyro_range_t gyro_range;        /**< Copied from the config: scale of the raw angular rate. */
+    mpu6500_gyro_offset_t gyro_offset;      /**< Subtracted by mpu6500_convert(). 0 until a calibration succeeds. */
 } mpu6500_t;
 
 /**
@@ -92,11 +104,31 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg);
 esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw);
 
 /**
+ * @brief Measure the gyroscope output at rest and store it as offset for mpu6500_convert().
+ *
+ * Call after mpu6500_init() with the sensor at rest. Blocks the calling task: 50 ms for the gyroscope start-up (PS 3.1:
+ * 35 ms typical) plus samples * MPU6500_SAMPLE_PERIOD_MS, longer if transfers run into their timeout. Must not be
+ * called from an ISR or before the scheduler runs. The first I2C error ends the calibration.
+ *
+ * Limitations: a slow constant rotation within max_offset_centi_dps is taken for an offset, and a sensor whose output
+ * is frozen passes the check.
+ *
+ * @param[in,out] sensor Instance initialised by mpu6500_init(). The stored offset changes only on ESP_OK.
+ * @param[in]     cfg    Sample count and limits.
+ * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, 0 samples or a limit out of range, ESP_ERR_INVALID_STATE if the sensor
+ *         is not initialised, ESP_FAIL if the samples exceed a limit (sensor moved or offset too large),
+ *         or the I2C driver error (see mpu6500_init()).
+ */
+esp_err_t mpu6500_calibrate_gyro(mpu6500_t *sensor, const mpu6500_gyro_calib_config_t *cfg);
+
+/**
  * @brief Convert a raw sample to mg and 0.01 deg/s with the ranges configured at init. No bus access.
  *
- * Limitation: after a power loss of the sensor alone the result is wrong although ESP_OK is returned: up to 8 times
- * too large (4 times at 8 g / 1000 deg/s), because the sensor is back at 2 g / 250 deg/s (see
- * mpu6500_read_raw(), SRS-MPU-011).
+ * The gyroscope offset of the last successful mpu6500_calibrate_gyro() is subtracted.
+ *
+ * Limitation: after a power loss of the sensor alone the result is wrong although ESP_OK is returned: the sensor is
+ * back at 2 g / 250 deg/s (see mpu6500_read_raw(), SRS-MPU-011), so both values have the wrong scale, and the
+ * subtracted gyroscope offset belongs to the old range.
  *
  * @param[in]  sensor Instance initialised by mpu6500_init(), the one that delivered @p raw.
  * @param[in]  raw    Sample from mpu6500_read_raw().

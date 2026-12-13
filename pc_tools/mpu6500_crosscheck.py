@@ -5,6 +5,10 @@ Reads an `idf.py monitor` log (file argument or stdin) and recomputes every `mpu
 `mpu6500: raw ...` line that follows it. The calculation uses the sensitivities of PS-MPU-6500A rev. 1.1
 (3.1, 3.2) as exact fractions, rounded to nearest with ties away from zero, so the result must match exactly.
 
+The raw counts are logged without offset correction. For samples marked `calibrated=1` the offset of the last
+`mpu6500: calib: done ...` line is subtracted first. An offset is valid only until the next boot (`app: boot:` line);
+calibrated samples without a known offset are skipped and counted.
+
 With --table it prints the reference values for the two range ends that are used in test/mpu6500_convert_qemu/.
 
 Usage:
@@ -12,7 +16,7 @@ Usage:
     python pc_tools/mpu6500_crosscheck.py --table
 
 The ranges must be the ones the firmware was built with (main/app_config.h); the defaults are the project's.
-Exit code 0 if every value matches, 1 otherwise, 2 if the log has no complete sample.
+Exit code 0 if every value matches, 1 otherwise, 2 if the log has no sample that can be checked.
 """
 
 import argparse
@@ -27,8 +31,10 @@ AXES = ("accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z")
 LINE_RE = re.compile(
     r"mpu6500: (?:"
     r"sample accel_x_mg=(-?\d+) accel_y_mg=(-?\d+) accel_z_mg=(-?\d+) "
-    r"gyro_x_centi_dps=(-?\d+) gyro_y_centi_dps=(-?\d+) gyro_z_centi_dps=(-?\d+)"
-    r"|raw accel_x=(-?\d+) accel_y=(-?\d+) accel_z=(-?\d+) gyro_x=(-?\d+) gyro_y=(-?\d+) gyro_z=(-?\d+))"
+    r"gyro_x_centi_dps=(-?\d+) gyro_y_centi_dps=(-?\d+) gyro_z_centi_dps=(-?\d+)(?: calibrated=([01]))?"
+    r"|raw accel_x=(-?\d+) accel_y=(-?\d+) accel_z=(-?\d+) gyro_x=(-?\d+) gyro_y=(-?\d+) gyro_z=(-?\d+)"
+    r"|calib: done offset_x=(-?\d+) offset_y=(-?\d+) offset_z=(-?\d+))"
+    r"|app: (boot): "
 )
 
 
@@ -55,17 +61,26 @@ def print_table():
 
 
 def read_pairs(text):
-    """(converted, raw) for every sample line directly followed by its raw line; a cut-off log loses only that pair."""
+    """(converted, raw, offset) for every sample line directly followed by its raw line; a cut-off log loses only that
+    pair. offset is None if the sample is marked as calibrated but no calibration line was seen since the last boot."""
     pairs = []
     sample = None
+    calibrated = False
+    offset = None
     for match in LINE_RE.finditer(text):
         groups = match.groups()
         if groups[0] is not None:
             sample = [int(g) for g in groups[:6]]
-        else:
+            calibrated = groups[6] == "1"
+        elif groups[7] is not None:
             if sample is not None:
-                pairs.append((sample, [int(g) for g in groups[6:]]))
+                pairs.append((sample, [int(g) for g in groups[7:13]], offset if calibrated else [0, 0, 0]))
             sample = None
+        elif groups[13] is not None:
+            offset = [int(g) for g in groups[13:16]]
+        else:
+            sample = None
+            offset = None
     return pairs
 
 
@@ -91,16 +106,23 @@ def main():
     if not pairs:
         print("no 'mpu6500: sample' line followed by a 'mpu6500: raw' line found", file=sys.stderr)
         return 2
+    total = len(pairs)
+    pairs = [pair for pair in pairs if pair[2] is not None]
+    if not pairs:
+        print("only calibrated samples without a 'mpu6500: calib: done' line before them (log must include the boot)",
+              file=sys.stderr)
+        return 2
 
     failed = 0
-    for number, (sample, raw) in enumerate(pairs, start=1):
-        expected = [accel_mg(c, args.accel_g) for c in raw[:3]] + [gyro_centi_dps(c, args.gyro_dps) for c in raw[3:]]
+    for number, (sample, raw, offset) in enumerate(pairs, start=1):
+        expected = [accel_mg(c, args.accel_g) for c in raw[:3]]
+        expected += [gyro_centi_dps(c - o, args.gyro_dps) for c, o in zip(raw[3:], offset)]
         for axis, counts, got, want in zip(AXES, raw, sample, expected):
             if got != want:
                 failed += 1
                 print(f"sample {number}: {axis} raw={counts} firmware={got} expected={want}  <-- FAIL")
 
-    print(f"samples={len(pairs)} values={len(pairs) * len(AXES)} failed={failed} "
+    print(f"samples={len(pairs)} values={len(pairs) * len(AXES)} failed={failed} skipped={total - len(pairs)} "
           f"accel_g={args.accel_g} gyro_dps={args.gyro_dps}")
     return 1 if failed else 0
 
