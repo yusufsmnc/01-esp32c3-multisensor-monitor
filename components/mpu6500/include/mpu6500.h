@@ -67,16 +67,17 @@ typedef struct {
  *
  * The sensor needs up to 100 ms after power-up before its registers can be accessed (PS 3.3). The caller must wait;
  * the driver does not know when power was applied. The registers 0x19..0x1D, 0x6B and 0x6C are written
- * without relying on their reset values, because an ESP32 reset does not reset the sensor. Other registers are not
- * touched: values left in the offset registers (0x13..0x18, 0x77..0x7E), FIFO_EN (0x23) or USER_CTRL (0x6A) by an
- * earlier firmware stay until the sensor loses power.
+ * without relying on their reset values, because an ESP32 reset does not reset the sensor. For the same reason the
+ * gyroscope offsets (0x13..0x18), FIFO_EN (0x23) and USER_CTRL (0x6A) are cleared (ADR-021). Other registers are not
+ * written. The accelerometer offsets (0x77..0x7E) are only read and logged, because they probably hold factory values:
+ * values left there by an earlier firmware stay until the sensor loses power.
  *
  * Fixed settings (ADR-020): 100 Hz sample rate, 41 Hz low-pass filter for accelerometer and gyroscope.
  *
  * @param[out] sensor Driver instance to initialise. Must not be NULL.
  * @param[in]  cfg    Bus, address, timing and ranges. Set both ranges: an omitted one is 0, i.e. 2 g or 250 deg/s.
  *                    Must not be NULL; cfg->bus must not be NULL.
- * @return ESP_OK if the device answered with WHO_AM_I = 0x70 and read back all settings,
+ * @return ESP_OK if the device answered with WHO_AM_I = 0x70 and read back all written registers,
  *         ESP_ERR_INVALID_ARG for a NULL pointer, a NULL bus or an unknown range,
  *         ESP_ERR_NOT_SUPPORTED if the device answered with another value,
  *         ESP_ERR_INVALID_RESPONSE if a register read back a different value,

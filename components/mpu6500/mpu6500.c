@@ -1,6 +1,6 @@
 /**
  * @file mpu6500.c
- * @brief MPU-6500 driver: device attach, identity check (Step 6, task 1) and measurement settings (task 2).
+ * @brief MPU-6500 driver (Step 6): attach, identity check, measurement settings, clearing of leftover registers.
  *
  * Implements: SRS-NFR-001, SRS-NFR-002 (whole file)
  */
@@ -13,6 +13,13 @@
 
 static const char *const TAG = "mpu6500";
 
+/** First gyroscope offset register, XG_OFFSET_H (RM 4.3). The block is 0x13..0x18: X, Y, Z, high byte first. */
+#define MPU6500_REG_GYRO_OFFSET_START (0x13U)
+#define MPU6500_GYRO_OFFSET_LEN       (6U)
+/** Position of the high byte of each axis in the gyroscope offset block. */
+#define MPU6500_IDX_GYRO_OFFSET_X (0U)
+#define MPU6500_IDX_GYRO_OFFSET_Y (2U)
+#define MPU6500_IDX_GYRO_OFFSET_Z (4U)
 /** First settings register, SMPLRT_DIV (RM 4.4). The block is 0x19..0x1D. */
 #define MPU6500_REG_SETTINGS_START (0x19U)
 /** Position of each register in the settings block: address minus MPU6500_REG_SETTINGS_START. */
@@ -22,11 +29,22 @@ static const char *const TAG = "mpu6500";
 #define MPU6500_IDX_ACCEL_CONFIG  (3U)
 #define MPU6500_IDX_ACCEL_CONFIG2 (4U)
 _Static_assert(MPU6500_SETTINGS_LEN == (MPU6500_IDX_ACCEL_CONFIG2 + 1U), "settings block length and indices differ");
+/** FIFO_EN: selects the data written to the FIFO (RM 4.11). */
+#define MPU6500_REG_FIFO_EN (0x23U)
+/** USER_CTRL: enables DMP, FIFO and the sensor's own I2C master (RM 4.33). */
+#define MPU6500_REG_USER_CTRL (0x6AU)
 /** Power management registers PWR_MGMT_1 and PWR_MGMT_2 (RM 4.34, 4.35). */
 #define MPU6500_REG_PWR_MGMT_1 (0x6BU)
 #define MPU6500_REG_PWR_MGMT_2 (0x6CU)
 /** WHO_AM_I register: 8-bit device ID (RM 4.38). */
 #define MPU6500_REG_WHO_AM_I (0x75U)
+/** First accelerometer offset register, XA_OFFS_H (RM 4.39, MPU-6500 mode). 0x79 and 0x7C are not documented. */
+#define MPU6500_REG_ACCEL_OFFSET_START (0x77U)
+#define MPU6500_ACCEL_OFFSET_LEN       (8U)
+/** Position of the high byte of each axis in the accelerometer offset block. */
+#define MPU6500_IDX_ACCEL_OFFSET_X (0U)
+#define MPU6500_IDX_ACCEL_OFFSET_Y (3U)
+#define MPU6500_IDX_ACCEL_OFFSET_Z (6U)
 
 /** PWR_MGMT_1: no reset, no sleep, CLKSEL = 1 (best available clock source, RM 4.34). */
 #define MPU6500_PWR_MGMT_1_VALUE (0x01U)
@@ -38,6 +56,13 @@ _Static_assert(MPU6500_SETTINGS_LEN == (MPU6500_IDX_ACCEL_CONFIG2 + 1U), "settin
 #define MPU6500_CONFIG_DLPF_41HZ (0x03U)
 /** ACCEL_CONFIG2: A_DLPF_CFG = 3, accelerometer bandwidth 41 Hz at 1 kHz, filter not bypassed (RM 4.8). */
 #define MPU6500_ACCEL_CONFIG2_DLPF_41HZ (0x03U)
+
+/** Every gyroscope offset byte: no offset added by the sensor (RM 4.3). */
+#define MPU6500_GYRO_OFFSET_NONE (0x00U)
+/** FIFO_EN: nothing is written to the FIFO (RM 4.11). */
+#define MPU6500_FIFO_EN_NONE (0x00U)
+/** USER_CTRL: DMP, FIFO and I2C master off, no reset bit set (RM 4.33). */
+#define MPU6500_USER_CTRL_OFF (0x00U)
 
 /** Full-scale codes in bits 4:3 of GYRO_CONFIG and ACCEL_CONFIG (RM 4.6, 4.7); self-test and FCHOICE_B bits are 0. */
 #define MPU6500_FS_SEL_0 (0x00U)
@@ -218,6 +243,108 @@ static esp_err_t configure(const mpu6500_t *sensor)
     return err;
 }
 
+/**
+ * @brief Combine two register bytes, high byte first, into one 16-bit value.
+ *
+ * Implements: SRS-MPU-016, SRS-MPU-017 (helper)
+ */
+static uint16_t be16(uint8_t high, uint8_t low)
+{
+    const uint32_t value = ((uint32_t)high << 8U) | (uint32_t)low;
+
+    return (uint16_t)value;
+}
+
+/**
+ * @brief Clear gyroscope offsets, FIFO_EN and USER_CTRL, then read them back and compare.
+ *
+ * An ESP32 reset does not reset the sensor, so an earlier firmware can have left values here. An old gyroscope offset
+ * would shift every sample without any error. USER_CTRL comes first, to request the DMP stop as early as possible; the
+ * DMP stops only after its current processing round (RM 4.33).
+ *
+ * @return ESP_OK, the I2C error of the first failing transfer, or ESP_ERR_INVALID_RESPONSE on a mismatch.
+ *
+ * Implements: SRS-MPU-016
+ */
+static esp_err_t clear_leftovers(const mpu6500_t *sensor)
+{
+    uint8_t user_ctrl = 0U;
+    uint8_t fifo_en = 0U;
+    uint8_t offset[MPU6500_GYRO_OFFSET_LEN] = {0};
+    esp_err_t err = write_reg(sensor, MPU6500_REG_USER_CTRL, MPU6500_USER_CTRL_OFF);
+
+    if (err == ESP_OK) {
+        err = write_reg(sensor, MPU6500_REG_FIFO_EN, MPU6500_FIFO_EN_NONE);
+    }
+
+    uint8_t written = 0U;
+    while ((written < MPU6500_GYRO_OFFSET_LEN) && (err == ESP_OK)) {
+        err = write_reg(sensor, (uint8_t)(MPU6500_REG_GYRO_OFFSET_START + written), MPU6500_GYRO_OFFSET_NONE);
+        written++;
+    }
+
+    if (err == ESP_OK) {
+        err = read_regs(sensor, MPU6500_REG_USER_CTRL, &user_ctrl, 1U);
+    }
+    if (err == ESP_OK) {
+        err = read_regs(sensor, MPU6500_REG_FIFO_EN, &fifo_en, 1U);
+    }
+    if (err == ESP_OK) {
+        err = read_regs(sensor, MPU6500_REG_GYRO_OFFSET_START, offset, sizeof(offset));
+    }
+
+    if (err == ESP_OK) {
+        bool match = (user_ctrl == MPU6500_USER_CTRL_OFF) && (fifo_en == MPU6500_FIFO_EN_NONE);
+
+        for (uint8_t i = 0U; i < MPU6500_GYRO_OFFSET_LEN; i++) {
+            if (offset[i] != MPU6500_GYRO_OFFSET_NONE) {
+                match = false;
+            }
+        }
+        if (!match) {
+            err = ESP_ERR_INVALID_RESPONSE;
+        }
+
+        const uint16_t x = be16(offset[MPU6500_IDX_GYRO_OFFSET_X], offset[MPU6500_IDX_GYRO_OFFSET_X + 1U]);
+        const uint16_t y = be16(offset[MPU6500_IDX_GYRO_OFFSET_Y], offset[MPU6500_IDX_GYRO_OFFSET_Y + 1U]);
+        const uint16_t z = be16(offset[MPU6500_IDX_GYRO_OFFSET_Z], offset[MPU6500_IDX_GYRO_OFFSET_Z + 1U]);
+
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGI(TAG,
+                 "init: cleared user_ctrl=0x%02x fifo_en=0x%02x gyro_offset_x=0x%04x gyro_offset_y=0x%04x "
+                 "gyro_offset_z=0x%04x match=%d",
+                 (unsigned)user_ctrl, (unsigned)fifo_en, (unsigned)x, (unsigned)y, (unsigned)z, match ? 1 : 0);
+    }
+
+    return err;
+}
+
+/**
+ * @brief Read and log the accelerometer offset registers. They are never written.
+ *
+ * RM 4.39 gives 0x00 as reset value, but the project's module reads other values, also after a power cycle: probably
+ * factory values (ADR-021). A failed read aborts init like any other I2C error. The raw register pairs are logged: the
+ * offset is in bits 15:1, bit 0 is reserved.
+ *
+ * Implements: SRS-MPU-017
+ */
+static esp_err_t log_accel_offsets(const mpu6500_t *sensor)
+{
+    uint8_t raw[MPU6500_ACCEL_OFFSET_LEN] = {0};
+    const esp_err_t err = read_regs(sensor, MPU6500_REG_ACCEL_OFFSET_START, raw, sizeof(raw));
+
+    if (err == ESP_OK) {
+        const uint16_t x = be16(raw[MPU6500_IDX_ACCEL_OFFSET_X], raw[MPU6500_IDX_ACCEL_OFFSET_X + 1U]);
+        const uint16_t y = be16(raw[MPU6500_IDX_ACCEL_OFFSET_Y], raw[MPU6500_IDX_ACCEL_OFFSET_Y + 1U]);
+        const uint16_t z = be16(raw[MPU6500_IDX_ACCEL_OFFSET_Z], raw[MPU6500_IDX_ACCEL_OFFSET_Z + 1U]);
+
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGI(TAG, "init: accel offset registers x=0x%04x y=0x%04x z=0x%04x", (unsigned)x, (unsigned)y, (unsigned)z);
+    }
+
+    return err;
+}
+
 /* Implements: SRS-MPU-005, SRS-MPU-006 */
 esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
 {
@@ -258,6 +385,12 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
             if (err == ESP_OK) {
                 err = configure(sensor);
 
+                if (err == ESP_OK) {
+                    err = clear_leftovers(sensor);
+                }
+                if (err == ESP_OK) {
+                    err = log_accel_offsets(sensor);
+                }
                 if (err != ESP_OK) {
                     // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
                     ESP_LOGE(TAG, "init: configure failed addr=0x%02x (err=%s/0x%x)", (unsigned)cfg->addr,

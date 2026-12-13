@@ -84,6 +84,8 @@ itself reads once per second. Bench profile: ±8 g / ±1000 °/s; the wider prof
 | SRS-MPU-013 | The driver shall provide a gyro zero calibration that averages a caller-defined number of samples per axis and stores the result as the offset. It is called with the sensor at rest. | — | T, D | Planned: T: averaging with given samples. D: offsets in the boot log | Planned |
 | SRS-MPU-014 | The calibration shall be rejected with an error, leaving the stored offsets unchanged, if on any axis the spread (max - min) of the samples or the absolute average exceeds its limit. A slow constant rotation within the average limit cannot be told apart from an offset. | — | T, D | Planned: T: spread, average and accepted cases. D: board moved during the calibration | Planned |
 | SRS-MPU-015 | Reported angular rates shall have the stored offset subtracted, without overflow. Before a successful calibration the offset is 0. | — | T, D | Planned: T: range ends with maximum offset. D: at rest the mean rate is close to 0 after calibration | Planned |
+| SRS-MPU-016 | `mpu6500_init()` shall write 0x00 to `USER_CTRL` (0x6A), `FIFO_EN` (0x23) and the gyroscope offset registers (0x13–0x18) (RM 4.33, 4.11, 4.3), read them back, and return `ESP_ERR_INVALID_RESPONSE` on a mismatch. | `clear_leftovers()` | D, I | D: a temporary test build left `user_ctrl=0x40 fifo_en=0x08`, gyro offsets `0x0101`; the normal build without a power cycle → `cleared user_ctrl=0x00 fifo_en=0x00 gyro_offset_x=0x0000 … match=1` (2026-12-13). Mismatch: inspection only | Partial |
+| SRS-MPU-017 | `mpu6500_init()` shall read and log the accelerometer offset registers (0x77–0x7E) and shall not write them; a failed read is an init error (SRS-MPU-005). They hold values that survive a power cycle, probably factory values (ADR-021). | `log_accel_offsets()` | D, I | D: `init: accel offset registers x=0x110e y=0x15e4 z=0x223c`, identical before and after a power cycle (2026-12-13). I: no write to 0x77–0x7E | Verified |
 
 ## 4. Application integration (`main/`)
 
@@ -112,8 +114,8 @@ Known limitation: a failed measurement is dropped without retry or re-init, and 
 
 | Status | Count | IDs |
 |---|---|---|
-| Verified | 8 | BMP-003, BMP-007, BMP-010, BMP-012, APP-003, APP-004, NFR-001, NFR-002 |
-| Partial | 13 | BMP-001, BMP-002, BMP-004, BMP-008, BMP-011, MPU-001 to MPU-005, APP-001, APP-005, APP-007 |
+| Verified | 9 | BMP-003, BMP-007, BMP-010, BMP-012, MPU-017, APP-003, APP-004, NFR-001, NFR-002 |
+| Partial | 14 | BMP-001, BMP-002, BMP-004, BMP-008, BMP-011, MPU-001 to MPU-005, MPU-016, APP-001, APP-005, APP-007 |
 | Inspection only | 7 | BMP-005, BMP-006, BMP-009, MPU-006, MPU-007, MPU-012, APP-002 |
 | Planned | 9 | MPU-008 to MPU-011, MPU-013 to MPU-015, APP-006, APP-008 |
 
@@ -130,3 +132,4 @@ are board tests for Step 8 (sensor disconnect scenario).
 | 2026-12-12 | MPU-6050 requirements (SRS-MPU-001…015, SRS-APP-005…008) added before the implementation; status *Planned* introduced. |
 | 2026-12-12 | The sensor is an MPU-6500 (ADR-019): SRS-MPU-001, 002, 003, 008 and 011 changed, references changed, the area prefix stays `SRS-MPU`. First evidence for SRS-MPU-001, SRS-MPU-005 and SRS-APP-007. |
 | 2026-12-12 | SRS-MPU-002 extended by `PWR_MGMT_2`: an axis switched off by an earlier firmware would stay off. SRS-MPU-002 to SRS-MPU-004: Planned → Partial with the first board evidence; inspection added as method of 002 and 003. |
+| 2026-12-13 | SRS-MPU-016 and SRS-MPU-017 added (ADR-021): registers left by an earlier firmware. First board evidence: 016 Partial, 017 Verified. |
