@@ -15,7 +15,8 @@ visible. New features get their requirements here **before** they are implemente
 | Application integration (`main/`) | `SRS-APP` | Section 4 (BMP280 and MPU-6500) |
 | Non-functional | `SRS-NFR` | Section 5 |
 | GPIO (LED, button), log format, I²C bus scan (Steps 2–4) | `SRS-GPIO`, `SRS-LOG`, `SRS-I2C` | Not written yet (planned) |
-| LCD, system modes (Steps 7–8) | — | Written before implementation |
+| LCD driver (`components/lcd1602/`, Step 7) | `SRS-LCD` | Section 3b (planned) |
+| System modes (Step 8) | — | Written before implementation |
 
 ## 2. Conventions
 
@@ -90,6 +91,25 @@ itself reads once per second. Bench profile: ±8 g / ±1000 °/s; the wider prof
 | SRS-MPU-016 | `mpu6500_init()` shall write 0x00 to `USER_CTRL` (0x6A), `FIFO_EN` (0x23) and the gyroscope offset registers (0x13–0x18) (RM 4.33, 4.11, 4.3), read them back, and return `ESP_ERR_INVALID_RESPONSE` on a mismatch. | `clear_leftovers()` | T, D | D: a temporary test build left `user_ctrl=0x40 fifo_en=0x08`, gyro offsets `0x0101`; the normal build without a power cycle → `cleared user_ctrl=0x00 fifo_en=0x00 gyro_offset_x=0x0000 … match=1` (2026-12-13). T: `test_init_writes_all_registers_over_leftovers`, mismatch of each register `test_init_rejects_readback_mismatch_of_every_register` | Verified |
 | SRS-MPU-017 | `mpu6500_init()` shall read and log the accelerometer offset registers (0x77–0x7E) and shall not write them; a failed read is an init error (SRS-MPU-005). They hold values that survive a power cycle, probably factory values (ADR-021). | `log_accel_offsets()` | D, I | D: `init: accel offset registers x=0x110e y=0x15e4 z=0x223c`, identical before and after a power cycle (2026-12-13). T: no write to 0x77–0x7E `test_init_writes_all_registers_over_leftovers`, addresses and logged values `test_init_logs_accel_offsets`, failed read `test_init_passes_on_error_of_every_transfer` | Verified |
 
+## 3b. LCD driver (`components/lcd1602/`, planned)
+
+Written before the implementation (Step 7). The module is a 1602A, 16x2 characters, HD44780-compatible, 4-bit parallel with
+RW tied to GND (ADR-011). References: Hitachi HD44780U datasheet ("HD"). The controller on the module can be a clone, so
+the timing is verified on the board as well.
+
+Limitation: with RW at GND nothing can be read back. The driver cannot detect a missing, unpowered or wrongly wired LCD;
+only a person looking at the display can.
+
+| ID | Requirement | Implemented in | Method | Evidence | Status |
+|---|---|---|---|---|---|
+| SRS-LCD-001 | `lcd1602_init()` shall initialise the display with the instruction sequence for the 4-bit interface (HD figure 24): function set 0x3 three times with waits of more than 4.1 ms and 100 µs, then 0x2, then 4-bit / 2 lines / 5x8 dots, display off, clear, entry mode, display on without cursor. It shall not rely on the internal power-on reset. | — | T, D | T: recorded pin sequence. D: text visible | Planned |
+| SRS-LCD-002 | The first instruction shall be sent at least 40 ms after the start of `esp_timer` (HD: more than 40 ms after VCC reaches 2.7 V). | — | D, I | Log timestamps after a cold start | Planned |
+| SRS-LCD-003 | The display shall work after an ESP32 reset without removing its power, also if the reset interrupted a transfer between two nibbles. | — | T, D | Repeated resets while the display is being written | Planned |
+| SRS-LCD-004 | Each byte shall be sent high nibble first, with RS and data stable before E rises, E high for at least 450 ns and an E cycle of at least 1000 ns (HD bus timing at 2.7–4.5 V, the slower of the two tables). | — | T, I | T: order of the pin changes. The real pulse width needs a logic analyser or oscilloscope | Planned |
+| SRS-LCD-005 | The driver shall wait for the execution time of every instruction, because the busy flag cannot be read: at least 60 µs, and at least 2.2 ms after clear and home. Basis: 37 µs (+4 µs for data) and 1.52 ms at 270 kHz, scaled to the slowest permitted oscillator of 190 kHz. | — | T, A | T: recorded waits. A: 41 × 270/190 = 58.3 µs; 1.52 × 270/190 = 2.16 ms | Planned |
+| SRS-LCD-006 | The driver API shall return `ESP_ERR_INVALID_ARG` for a NULL pointer and for a position or text outside 16x2, without writing to the display, and `ESP_ERR_INVALID_STATE` without a successful init. | — | T | Unit tests | Planned |
+| SRS-LCD-007 | The driver shall take all six pins from the caller and shall not depend on `app_config.h` (as ADR-012). | — | T, I | Unit tests, `REQUIRES` list | Planned |
+
 ## 4. Application integration (`main/`)
 
 | ID | Requirement | Implemented in | Method | Evidence | Status |
@@ -102,6 +122,13 @@ itself reads once per second. Bench profile: ±8 g / ±1000 °/s; the wider prof
 | SRS-APP-006 | The application shall read the MPU-6500 once per heartbeat and log the result as integers: acceleration in mg and angular rate in 0.01 °/s for X, Y and Z. | `mpu_sample()`, `app_main()` | D | D: board turned by hand: the vertical axis reads -993…-1016 mg (X), -994 mg (Y), -1041…966 mg (Z); 84/84 logged values match the raw counts recomputed in Python (`pc_tools/mpu6500_crosscheck.py`, 2026-12-13) | Verified |
 | SRS-APP-007 | An MPU-6500 init or read failure shall stop neither the main loop nor the BMP280 measurements, and a BMP280 failure shall not stop the MPU-6500 readings. | `app_main()` , `mpu_sample()` | D | D: MPU-6500 SDA removed at boot → error logged, heartbeat and BMP280 samples continue (2026-12-12, build before the rename). MPU-6500 SDA removed while running → `read failed` once per second, BMP280 samples continue, readings resume after reconnecting (2026-12-13). BMP280 failure: not tested yet | Partial |
 | SRS-APP-008 | The application shall run the gyro calibration at boot and repeat a failed one, at most 5 attempts in total. If none succeeds, the application shall log a warning, continue with offset 0, and show in every MPU-6500 sample line whether the data is calibrated. | `mpu_calibrate()`, `app_main()`, `mpu_sample()` | D | D: boot at rest → `calibrated=1`; board moved → rejected, `calibrated=0`, loop continues (2026-12-13). Board moved for 8 s → 5 rejected attempts, `not calibrated attempts=5`, then normal operation (2026-12-13). Board moved, then put down: 4 rejected attempts, the 5th succeeds, `calibrated=1` (2026-12-13). SDA removed during the 2nd attempt → `calib: read failed samples=79`, 3 more attempts fail within 0.2 s, `not calibrated attempts=5 (err=ESP_ERR_INVALID_RESPONSE/0x108)`, samples return with `calibrated=0` after reconnecting (2026-12-13). 3 cold starts (USB unplugged and replugged): `calibrated=1` each time; the time of the first heartbeat shows that 3, 4 and 3 attempts were needed (2026-12-13) | Verified |
+| SRS-APP-009 | At boot the LCD shall show page 1. Line 1: temperature in °C and pressure in hPa, one decimal each, format `␣24.7C␣␣903.8hPa`. Line 2: state of both sensors, format `BMP:OK␣␣␣␣MPU:OK` (␣ = space). | — | T, D | T: formatting. D: display compared with the log | Planned |
+| SRS-APP-010 | Page 2 shall show acceleration in g with two decimals on line 1, format `A␣0.01-0.02␣0.98`, and angular rate in whole °/s on line 2, format `G␣␣␣␣0␣␣␣-1␣␣␣␣0`, in the order X, Y, Z. | — | T, D | T: formatting. D: board turned by hand | Planned |
+| SRS-APP-011 | Each debounced press of the BOOT button shall switch to the other page. The new page shall be visible within 100 ms. | — | D | Log time of the press and of the display update | Planned |
+| SRS-APP-012 | If the init or the last measurement of a sensor failed, or no measurement has been made yet, the LCD shall show dashes instead of its values (`␣--.-C␣----.-hPa`; `␣-.--` and `␣␣␣--` per axis) and never an older value. After a failure the state shall be `ERR`, before the first measurement `--`. | — | T, D | T: formatting. D: each sensor disconnected while running | Planned |
+| SRS-APP-013 | The displayed values shall be updated once per heartbeat (1 s). One update shall take less than 5 ms, so that it fits into the 10 ms main loop. | — | D | Duration measured with `esp_timer` | Planned |
+| SRS-APP-014 | Every value shall have a fixed field width and be rounded to the nearest displayed digit, without a negative zero. A value that does not fit its field shall be shown as `*` in the whole field, never cut off. | — | T | T: range ends of both sensors, rounding cases, every line exactly 16 characters | Planned |
+| SRS-APP-015 | An LCD init error shall stop neither the main loop nor the sensor measurements. | — | D, I | Invalid pin in a temporary test build | Planned |
 
 Known limitation: a failed measurement is dropped without retry or re-init, and there is no DEGRADED mode yet
 (deviation DEV-004, closed by Step 8).
@@ -120,7 +147,7 @@ Known limitation: a failed measurement is dropped without retry or re-init, and 
 | Verified | 34 | BMP-001 to BMP-005, BMP-007 to BMP-012, MPU-001 to MPU-006, MPU-008 to MPU-017, APP-003 to APP-006, APP-008, NFR-001, NFR-002 |
 | Partial | 4 | BMP-006, MPU-007, APP-001, APP-007 |
 | Inspection only | 1 | APP-002 |
-| Planned | 0 | — |
+| Planned | 14 | LCD-001 to LCD-007, APP-009 to APP-015 |
 
 Planned to close the gaps: the timeout and stuck-bus paths (BMP-006, MPU-007, APP-002) are board tests for Step 8 (sensor disconnect scenario);
 the sensor power loss behind BMP-009 is repeated there on the board.
@@ -142,3 +169,4 @@ the sensor power loss behind BMP-009 is repeated there on the board.
 | 2026-12-20 | Power loss of the MPU-6500: SRS-MPU-011 Planned → Partial by a board test, order of the two transfers and the limit to error reporting added. |
 | 2026-12-20 | BMP280 driver tests on a simulated I²C bus (ADR-024): SRS-BMP-001, 002, 004, 005, 008, 009 and 011 → Verified, SRS-BMP-006 Inspection only → Partial. SRS-BMP-005 limited to the driver API in `bmp280.h`, as SRS-MPU-006; the pure calculation functions in `bmp280_compensate.h` do not check for NULL. SRS-BMP-004 states the exception of a rejected removal (independent review R-02). |
 | 2026-12-20 | MPU-6500 driver tests on the same simulated bus: SRS-MPU-001 to 006, 008, 011, 012 and 016 → Verified, SRS-MPU-007 Inspection only → Partial. SRS-MPU-005 states the exception of a rejected removal, as SRS-BMP-004. Independent review: SRS-MPU-013 extended by the start-up wait the driver already had, SRS-MPU-008 separates the burst from its purpose. |
+| 2026-12-20 | LCD requirements (SRS-LCD-001 to 007, SRS-APP-009 to 015) added before the implementation (Step 7). |
