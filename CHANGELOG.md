@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MPU-6500 gyroscope zero calibration at boot: 100 samples at rest are averaged and subtracted from every sample. Rejected
   if the board moves or the offset is implausible; a failed attempt is repeated (at most 5 attempts of about 1 s each); each sample
   line shows `calibrated=0|1`.
+- MPU-6500 read rejects the sample with `ESP_ERR_INVALID_RESPONSE` if the sensor no longer holds its settings, for example
+  after a power loss of the sensor alone (SRS-MPU-011). No automatic re-init yet.
 - No I2C transfer, including the boot scan, before 100 ms after the start of `esp_timer`: the MPU-6500 needs up to
   100 ms after power-up for register access (SRS-APP-005).
 
