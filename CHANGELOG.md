@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - BMP280 driver tests on a simulated I2C bus in QEMU (`test/bmp280_driver_qemu/`, `test/components/fake_i2c/`, ADR-024):
   16 tests of the init, read and argument error paths. The firmware behaviour is unchanged.
+- MPU-6500 driver tests on the same simulated bus (`test/mpu6500_driver_qemu/`): 20 tests of init, readout, detection of
+  lost settings, calibration sampling and argument checks. The firmware behaviour is unchanged.
 
 ## [0.5.0] - 2026-12-20
 

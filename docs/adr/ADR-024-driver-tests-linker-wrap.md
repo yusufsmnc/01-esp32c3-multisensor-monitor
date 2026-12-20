@@ -2,7 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-20
-- **Implemented in:** `test/components/fake_i2c/`, `test/bmp280_driver_qemu/`
+- **Implemented in:** `test/components/fake_i2c/`, `test/bmp280_driver_qemu/`, `test/mpu6500_driver_qemu/`
 
 ## Context
 
@@ -34,5 +34,6 @@ the driver.
 - If a driver starts to use another `i2c_master_*` function, that call reaches the real ESP-IDF driver with a fake handle.
   The function must then be added to `fake_i2c`.
 - Not simulated: electrical faults, real timeouts, sensor timing. These stay board tests (Step 8).
-- The MPU-6500 driver will use the same component.
+- The MPU-6500 driver tests use the same component. They added a log of all transfers (register, length, time) and a
+  callback after each transfer, so that a test can change registers between two transfers.
 - Moving the drivers to the STM32 (Level 3) needs a bus layer anyway; option 2 is considered again then.
