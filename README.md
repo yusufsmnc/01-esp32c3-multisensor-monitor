@@ -9,7 +9,7 @@ over I²C, shows selected values on a character LCD, and handles sensor loss thr
 system mode state machine. Written with ESP-IDF (no Arduino layer), checked in CI with warnings as
 errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 
-> **Status: work in progress (Steps 0–5 of 10 done).** This README lists only what is implemented and
+> **Status: work in progress (Steps 0–6 of 10 done).** This README lists only what is implemented and
 > tested. Planned items are marked as such.
 
 ## Goal
@@ -29,7 +29,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 3 | Log format standard and readable error codes | Done, tested on board (incl. error path) |
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
 | 5 | BMP280 driver (temperature, pressure) | Done, tested on board; untested error paths are listed under Known issues and in [docs/SRS.md](docs/SRS.md) |
-| 6 | MPU-6500 driver | In progress (identity check, verified settings, raw readout, unit conversion, gyroscope zero calibration, detection of lost settings) |
+| 6 | MPU-6500 driver (acceleration, angular rate, gyroscope zero calibration) | Done, tested on board; untested error paths are listed in [docs/SRS.md](docs/SRS.md) |
 | 7 | LCD (HD44780, 4-bit parallel) | Planned |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
 | 9 | Driver / app / config separation | Planned |
@@ -155,6 +155,7 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | Cold start, USB unplugged for 5 s and replugged, 3 times → samples with `calibrated=1` each time, at rest within ±0.24 °/s. Calculated offsets: X -102…-103, Y 270, Z -8…-9 counts. The time of the first heartbeat shows that 3, 4 and 3 of the 5 attempts were needed; the boot log was not captured, because the USB console connects later (2026-12-13) | Pass (on board) |
 | MPU-6500 SDA wire removed while running → `mpu6500: read failed (err=ESP_ERR_INVALID_RESPONSE/0x108)` once per second, BMP280 samples and heartbeat continue; after reconnecting the readings resume without re-init | Pass (on board) |
 | MPU-6500 3V3 wire removed and restored while running → `read failed` while disconnected, then `read: settings lost smplrt_div=0x00 config=0x00 gyro_config=0x00 accel_config=0x00 accel_config2=0x00` for 30 of 30 logged reads and no sample; BMP280 samples and heartbeat continue. After a reset `match=1`, `calibrated=1` (2026-12-20) | Pass (on board) |
+| Release 0.5.0 (2026-12-20) → `boot: fw=0.5.0`, scan `found=2`, both sensors initialised with settings read-back OK, gyroscope calibrated at the first attempt (`offset_x=-103 offset_y=274 offset_z=-9`). 12 samples of each sensor at rest: `accel_z_mg` 978…983, angular rate within ±0.40 °/s (Z; X ±0.27, Y ±0.12), 24.72–24.76 °C / 903.7–903.8 hPa, all `tries=1`. All 72 MPU-6500 values match `pc_tools/mpu6500_crosscheck.py`; BMP280 within 0.0041 °C / 0.99 Pa of the datasheet's floating-point formula; `stack_free_min_bytes=3148` | Pass (on board) |
 | Sensor power-up wait: bus scan 120 ms after `i2c: init` (log timestamps) | Pass after a reset; after a cold start the sensor works (3 times, row above), timing not captured |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
@@ -228,6 +229,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 | Step 6 task 3b (MPU-6500 unit conversion, local build) | 95 398 B | 40 796 B | 51 835 B of 321 296 B (16.13 %) | 183 561 B |
 | Step 6 task 4 (MPU-6500 gyroscope calibration, local build) | 96 690 B | 41 164 B | 51 843 B of 321 296 B (16.14 %) | 185 221 B |
 | Step 6 task 5 (MPU-6500 detection of lost settings, local build) | 96 882 B | 41 308 B | 51 843 B of 321 296 B (16.14 %) | 185 557 B |
+| v0.5.0 (Step 6 complete, version change only, local build) | 96 882 B | 41 308 B | 51 843 B of 321 296 B (16.14 %) | 185 557 B |
 
 - Main loop period: 10 ms (design value, one FreeRTOS tick). Heartbeat interval: 1000 ms, read from
   log timestamps. **Loop jitter and CPU load have not been measured yet.**
@@ -254,7 +256,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
   fails CI.
 - Cppcheck on project sources, plus a subset of MISRA C:2012 checked with the Cppcheck addon.
   This is not a MISRA compliance claim; deviations are listed in [docs/deviations.md](docs/deviations.md).
-- Requirements, verification method and status per requirement: [docs/SRS.md](docs/SRS.md) (Step 5, Step 6 in progress).
+- Requirements, verification method and status per requirement: [docs/SRS.md](docs/SRS.md) (Steps 5 and 6).
 - Coding rules: [docs/coding-standard.md](docs/coding-standard.md). Contribution and commit rules:
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -276,7 +278,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 6–10 above. Next: MPU-6500 driver (Step 6). Running the QEMU unit tests in CI is postponed.
+Steps 7–10 above. Next: tests of the driver error paths with a simulated I²C bus, then the LCD (Step 7). Running the QEMU unit tests in CI is postponed.
 
 ## License
 

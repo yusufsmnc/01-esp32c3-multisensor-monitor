@@ -1,6 +1,6 @@
 # Software Requirements Specification (SRS)
 
-Project: ESP32-C3 multi-sensor monitor (Level 1) · Document status: draft, covers Step 5 (BMP280, implemented) and Step 6 (MPU-6500, in progress).
+Project: ESP32-C3 multi-sensor monitor (Level 1) · Document status: draft, covers Step 5 (BMP280) and Step 6 (MPU-6500), both implemented.
 
 ## 1. Purpose and scope
 
