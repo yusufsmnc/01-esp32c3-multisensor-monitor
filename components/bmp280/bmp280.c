@@ -82,7 +82,8 @@ static const char *const TAG = "bmp280";
  *
  * I2C read sequence (datasheet 5.2.2): START, addr+W, reg, repeated START, addr+R, data..., STOP.
  * i2c_master_transmit_receive() does exactly this in one call.
- * This function is the only place that talks to the bus; a host-test mock replaces only it later.
+ * All register reads go through this function. The driver tests replace the i2c_master_* functions at link time
+ * (test/components/fake_i2c, ADR-024).
  *
  * Implements: SRS-BMP-006
  */
