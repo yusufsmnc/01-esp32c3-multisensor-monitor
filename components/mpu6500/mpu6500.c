@@ -194,6 +194,24 @@ static esp_err_t check_identity(mpu6500_t *sensor, uint16_t addr)
 }
 
 /**
+ * @brief Compare a read-back of the settings block 0x19..0x1D with the values written at init.
+ *
+ * Implements: SRS-MPU-004, SRS-MPU-011
+ */
+static bool settings_match(const mpu6500_t *sensor, const uint8_t readback[MPU6500_SETTINGS_LEN])
+{
+    bool match = true;
+
+    for (uint8_t i = 0U; i < MPU6500_SETTINGS_LEN; i++) {
+        if (readback[i] != sensor->settings[i]) {
+            match = false;
+        }
+    }
+
+    return match;
+}
+
+/**
  * @brief Write power management and settings registers, then read all of them back and compare.
  *
  * An ACK only proves that a device took the bytes, not that the register holds the value. Power management comes
@@ -227,13 +245,9 @@ static esp_err_t configure(const mpu6500_t *sensor)
     }
 
     if (err == ESP_OK) {
-        bool match = (pwr[0] == MPU6500_PWR_MGMT_1_VALUE) && (pwr[1] == MPU6500_PWR_MGMT_2_VALUE);
+        const bool match = (pwr[0] == MPU6500_PWR_MGMT_1_VALUE) && (pwr[1] == MPU6500_PWR_MGMT_2_VALUE) &&
+                           settings_match(sensor, readback);
 
-        for (uint8_t i = 0U; i < MPU6500_SETTINGS_LEN; i++) {
-            if (readback[i] != sensor->settings[i]) {
-                match = false;
-            }
-        }
         if (!match) {
             err = ESP_ERR_INVALID_RESPONSE;
         }
@@ -430,7 +444,33 @@ esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg)
     return err;
 }
 
-/* Implements: SRS-MPU-006, SRS-MPU-008 */
+/**
+ * @brief Check that the sensor still holds the settings written at init. After a power loss they read 0x00 (RM 3).
+ * @return ESP_OK, ESP_ERR_INVALID_RESPONSE on a mismatch, or the I2C error.
+ *
+ * Implements: SRS-MPU-011
+ */
+static esp_err_t check_settings(const mpu6500_t *sensor)
+{
+    uint8_t readback[MPU6500_SETTINGS_LEN] = {0};
+    esp_err_t err = read_regs(sensor, MPU6500_REG_SETTINGS_START, readback, sizeof(readback));
+
+    if ((err == ESP_OK) && !settings_match(sensor, readback)) {
+        err = ESP_ERR_INVALID_RESPONSE;
+        /* ESP-IDF returns the same code for a NACK, so only this line tells lost settings from a missing sensor. */
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGW(TAG,
+                 "read: settings lost smplrt_div=0x%02x config=0x%02x gyro_config=0x%02x accel_config=0x%02x "
+                 "accel_config2=0x%02x (err=%s/0x%x)",
+                 (unsigned)readback[MPU6500_IDX_SMPLRT_DIV], (unsigned)readback[MPU6500_IDX_CONFIG],
+                 (unsigned)readback[MPU6500_IDX_GYRO_CONFIG], (unsigned)readback[MPU6500_IDX_ACCEL_CONFIG],
+                 (unsigned)readback[MPU6500_IDX_ACCEL_CONFIG2], esp_err_to_name(err), (unsigned)err);
+    }
+
+    return err;
+}
+
+/* Implements: SRS-MPU-006, SRS-MPU-008, SRS-MPU-011 */
 esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw)
 {
     esp_err_t err = ESP_OK;
@@ -443,6 +483,10 @@ esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw)
         uint8_t data[MPU6500_DATA_LEN] = {0};
 
         err = read_regs(sensor, MPU6500_REG_DATA_START, data, sizeof(data));
+        if (err == ESP_OK) {
+            /* After the data, not before: a power loss between the two transfers is then detected as well. */
+            err = check_settings(sensor);
+        }
         if (err == ESP_OK) {
             mpu6500_decode(data, raw);
         }

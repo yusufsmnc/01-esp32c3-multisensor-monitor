@@ -173,7 +173,7 @@ static bool mpu_calibrate(mpu6500_t *mpu)
 }
 
 /**
- * Reads one MPU-6500 sample, converts it and logs it. Called with every heartbeat; blocks for one I2C transfer.
+ * Reads one MPU-6500 sample, converts it and logs it. Called with every heartbeat; blocks for two I2C transfers.
  * A failed read is logged and dropped, the next heartbeat reads again.
  * calibrated: whether the boot calibration succeeded; only logged.
  * Implements: SRS-APP-006, SRS-APP-007, SRS-APP-008 */

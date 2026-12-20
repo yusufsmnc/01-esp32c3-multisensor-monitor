@@ -56,7 +56,8 @@ A failure that persists must not flood the console (and the console must not slo
   once when it clears — plus a counter if needed. Applies to sensor reads from Step 5 onwards.
 - Periodic `I` lines are the heartbeat and one sample line per sensor, each at most 1 Hz. A sensor may add one line with
   the raw counts of the same sample (MPU-6500), so that the conversion can be checked on a PC. A failed sensor read warns at
-  the same rate instead of on change (deviation DEV-004, until Step 8). The current `led: set failed` warning is
+  the same rate instead of on change (deviation DEV-004, until Step 8). An MPU-6500 that lost its settings gives two
+  warnings per second, one from the driver and one from the application, until the ESP32 is reset. The current `led: set failed` warning is
   bounded to the heartbeat rate (1 Hz) because it is only attempted there.
 
 ## Current log lines
@@ -80,4 +81,5 @@ A failure that persists must not flood the console (and the console must not slo
 | `mpu6500` | I | `init: who_am_i=0x<hh> addr=0x<hh>`, `init: readback pwr_mgmt_1=0x<hh> … accel_config2=0x<hh> match=<0\|1>`, `init: cleared user_ctrl=0x<hh> fifo_en=0x<hh> gyro_offset_x=0x<hhhh> … match=<0\|1>`, `init: accel offset registers x=0x<hhhh> y=0x<hhhh> z=0x<hhhh>` |
 | `mpu6500` | E / W | `init: add device\|who_am_i read\|configure\|clear leftovers\|accel offset read failed addr=0x<hh> (err=...)`, `init: unknown who_am_i=0x<hh> expected=0x<hh> addr=0x<hh> (err=...)` / `init: remove device failed (err=...)` |
 | `mpu6500` | I / W | `calib: samples=<n> min_x=<n> max_x=<n> … max_z=<n>`, `calib: done offset_x=<n> offset_y=<n> offset_z=<n>` (sensor counts) / `calib: rejected, sensor moved or offset too large (err=...)`, `calib: read failed samples=<n> (err=...)` |
+| `mpu6500` | W | `read: settings lost smplrt_div=0x<hh> … accel_config2=0x<hh> (err=...)` (values read from the sensor) |
 | `app` | I / W | `mpu6500: sample accel_x_mg=<n> … gyro_z_centi_dps=<n> calibrated=<0\|1>` (0.01 °/s, gyroscope offset subtracted), `mpu6500: raw accel_x=<n> … gyro_z=<n>` (sensor counts, without offset correction) / `mpu6500: read\|convert failed (err=...)`, `mpu6500: not calibrated attempts=<n> (err=...)` |

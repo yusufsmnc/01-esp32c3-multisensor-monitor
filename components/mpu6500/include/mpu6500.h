@@ -88,18 +88,21 @@ typedef struct {
 esp_err_t mpu6500_init(mpu6500_t *sensor, const mpu6500_config_t *cfg);
 
 /**
- * @brief Read acceleration and angular rate of all axes in one burst.
+ * @brief Read acceleration and angular rate of all axes in one burst, then check the settings of the sensor.
  *
- * Blocks for one I2C transfer, bounded by timeout_ms. Does not wait for new data: the sensor updates its registers at
- * 100 Hz, so calls less than 10 ms apart can return the same sample.
+ * Blocks for two I2C transfers, each bounded by timeout_ms. Does not wait for new data: the sensor updates its
+ * registers at 100 Hz, so calls less than 10 ms apart can return the same sample.
  *
- * Limitation: a sensor that lost power after mpu6500_init() answers with ESP_OK, but at 2 g / 250 deg/s and without
- * filter. This is not detected yet (SRS-MPU-011).
+ * A sensor that lost power after mpu6500_init() runs at 2 g / 250 deg/s and with wider filters (250 Hz gyroscope,
+ * 460 Hz accelerometer, RM 4.5, 4.8). The settings registers 0x19..0x1D show this, so the sample is rejected, and so
+ * is every later one. There is no way to recover through this API yet, only an ESP32 reset: do not call mpu6500_init()
+ * again on an initialised instance, it would leak the attached I2C device. Re-init comes with Step 8.
  *
  * @param[in]  sensor Instance initialised by mpu6500_init().
  * @param[out] raw    Raw sample; written only on ESP_OK.
  * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, ESP_ERR_INVALID_STATE if the sensor is not initialised,
- *         or the I2C driver error (see mpu6500_init()).
+ *         ESP_ERR_INVALID_RESPONSE if the sensor lost its settings (logged as "read: settings lost"),
+ *         or the I2C driver error (see mpu6500_init()), which can be the same code.
  */
 esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw);
 
@@ -108,7 +111,7 @@ esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw);
  *
  * Call after mpu6500_init() with the sensor at rest. Blocks the calling task: 50 ms for the gyroscope start-up (PS 3.1:
  * 35 ms typical) plus samples * MPU6500_SAMPLE_PERIOD_MS, longer if transfers run into their timeout. Must not be
- * called from an ISR or before the scheduler runs. The first I2C error ends the calibration.
+ * called from an ISR or before the scheduler runs. The first failed read ends the calibration.
  *
  * Limitations: a slow constant rotation within max_offset_centi_dps is taken for an offset, and a sensor whose output
  * is frozen passes the check.
@@ -117,7 +120,7 @@ esp_err_t mpu6500_read_raw(const mpu6500_t *sensor, mpu6500_raw_t *raw);
  * @param[in]     cfg    Sample count and limits.
  * @return ESP_OK, ESP_ERR_INVALID_ARG for NULL, 0 samples or a limit out of range, ESP_ERR_INVALID_STATE if the sensor
  *         is not initialised, ESP_FAIL if the samples exceed a limit (sensor moved or offset too large),
- *         or the I2C driver error (see mpu6500_init()).
+ *         or the error of mpu6500_read_raw(). If that is "settings lost", repeating the calibration cannot help.
  */
 esp_err_t mpu6500_calibrate_gyro(mpu6500_t *sensor, const mpu6500_gyro_calib_config_t *cfg);
 
@@ -126,9 +129,8 @@ esp_err_t mpu6500_calibrate_gyro(mpu6500_t *sensor, const mpu6500_gyro_calib_con
  *
  * The gyroscope offset of the last successful mpu6500_calibrate_gyro() is subtracted.
  *
- * Limitation: after a power loss of the sensor alone the result is wrong although ESP_OK is returned: the sensor is
- * back at 2 g / 250 deg/s (see mpu6500_read_raw(), SRS-MPU-011), so both values have the wrong scale, and the
- * subtracted gyroscope offset belongs to the old range.
+ * The scale is right only for samples that mpu6500_read_raw() returned with ESP_OK: that call rejects the data of a
+ * sensor that lost its settings.
  *
  * @param[in]  sensor Instance initialised by mpu6500_init(), the one that delivered @p raw.
  * @param[in]  raw    Sample from mpu6500_read_raw().
