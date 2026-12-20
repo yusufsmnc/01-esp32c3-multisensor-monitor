@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
 ### Added
 
 - The GY-521 module labelled MPU-6050 carries an MPU-6500 (WHO_AM_I 0x70, found by the driver's identity check);
@@ -29,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after a power loss of the sensor alone (SRS-MPU-011). No automatic re-init yet.
 - No I2C transfer, including the boot scan, before 100 ms after the start of `esp_timer`: the MPU-6500 needs up to
   100 ms after power-up for register access (SRS-APP-005).
+- English version of ADR-023 (the driver only reports lost settings) in `docs/adr/`.
 
 ## [0.4.0] - 2026-12-12
 
@@ -128,7 +131,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Console on the internal USB-Serial/JTAG; 4 MB flash configuration (#13).
 - CI: ESP-IDF v6.1.1 build (warnings in project code fail the build) and Cppcheck (#14, #15).
 
-[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yusufsmnc/01-esp32c3-multisensor-monitor/compare/v0.1.0...v0.2.0
