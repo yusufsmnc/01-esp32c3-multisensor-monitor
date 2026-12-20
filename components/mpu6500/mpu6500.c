@@ -84,7 +84,8 @@ _Static_assert(MPU6500_SETTINGS_LEN == (MPU6500_IDX_ACCEL_CONFIG2 + 1U), "settin
  *
  * I2C read sequence (PS 6.3): START, addr+W, reg, repeated START, addr+R, data..., STOP.
  * i2c_master_transmit_receive() does exactly this in one call.
- * This function is the only place that reads from the bus; a host-test mock replaces only it and write_reg() later.
+ * All register reads go through this function. Driver tests can replace the i2c_master_* functions at link time
+ * (test/components/fake_i2c, ADR-024).
  *
  * Implements: SRS-MPU-007
  */

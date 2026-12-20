@@ -47,7 +47,8 @@ Option 3, as a separate test app `test/bmp280_compensate_qemu/`:
   reaches it without first overflowing int64 in `dig_P9 * (p >> 13) * (p >> 13)`, which is undefined behaviour.
   The guard is therefore only reached after UB; this needs a separate decision (for example a lower bound on
   `dig_P1` at init, or a range check on `p` before that product).
-- I²C, timing and driver error paths are not covered by QEMU; they stay board tests. QEMU reports chip revision
+- I²C, timing and driver error paths are not covered by QEMU; they stay board tests. (Update 2026-12-20: driver error
+  paths are now tested with a simulated bus, see ADR-024. Timing and electrical faults stay board tests.) QEMU reports chip revision
   v0.3, the board is v0.4.
 - Running the tests in CI is not tried yet (whether the CI container ships `qemu-riscv32` is unverified).
 - Coverage (gcov) not measured.

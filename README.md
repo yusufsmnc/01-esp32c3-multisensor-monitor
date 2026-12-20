@@ -136,8 +136,8 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | BMP280 forced measurement, started with the heartbeat and read in the next 10 ms loop → `raw adc_t=536416 adc_p=397904 tries=1 wait_us=11073`: done at the first read in every sample (`tries=1`), values in 20-bit range, all multiples of 16 as expected for x1 oversampling (16-bit resolution). Re-tested after the review fixes (R-01/R-02): `raw adc_t=533904 adc_p=397344 tries=1 wait_us=11182`, 8/8 samples `tries=1`, wait 11.13–11.18 ms, so the ctrl_meas mode bits do read back 00 (sleep) after a forced conversion | Pass (on board) |
 | BMP280 SDA wire removed while running (twice, several seconds each) → `bmp280: start failed (err=ESP_ERR_INVALID_RESPONSE/0x108)` once per second, heartbeat continues; after reconnecting, `raw …` lines resume without re-init | Pass (on board) |
 | Sensor left in normal mode by a previous firmware (`ctrl_meas=0x27 config=0xc0`, temporary test build) → after ESP32 reset `configured ctrl_meas=0x24 config=0x00` | Pass (on board) |
-| Settings read back differently → `init: configure failed (err=ESP_ERR_INVALID_RESPONSE)`; `config` write during an active conversion | Not tested |
-| Calibration read fails after a good chip ID, or `dig_T1`/`dig_P1` = 0 | Not tested (planned as host test with a mocked `read_regs()`) |
+| Settings read back differently → `init: configure failed (err=ESP_ERR_INVALID_RESPONSE)`; `config` write during an active conversion | Read-back: pass (QEMU, simulated I²C bus), not tried on the board. `config` write during a conversion: not tested |
+| Calibration read fails after a good chip ID, or `dig_T1`/`dig_P1` = 0 | Pass (QEMU, simulated I²C bus); not tried on the board |
 | BMP280 compensation (task 3c) → `sample temp_centi_c=2393 press_pa=89304 adc_t=532592 adc_p=397264`: recomputed from the same raw values and calibration with the datasheet's floating-point formula (appendix 8.1) by `pc_tools/bmp280_crosscheck.py`: 18/18 samples within ±0.02 °C / ±2 Pa (max. difference 0.0039 °C, 0.86 Pa). Absolute pressure 893 hPa is plausible for the location (Kayseri, about 1050 m: ~893 hPa in the ISA standard atmosphere); not compared with a reference instrument | Pass (on board) |
 | SDA shorted to GND (stuck bus) → `probe failed addr=0x08 (err=ESP_ERR_TIMEOUT/0x107)` after the 50 ms probe timeout, scan stops, heartbeat continues | Pass (on board) |
 | Release 0.4.0 (2026-12-12) → `boot: fw=0.4.0`, scan `found=2`, BMP280 init and settings read-back OK; 5 samples at 24.19–24.21 °C / 892.6–892.7 hPa, all `tries=1`, within 0.0040 °C / 0.90 Pa of the datasheet's floating-point formula; `stack_free_min_bytes=3212` | Pass (on board) |
@@ -161,7 +161,7 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 
 ### Unit tests (QEMU, no board needed)
 
-Two separate ESP-IDF apps with Unity tests. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding, unit
+Three separate ESP-IDF apps with Unity tests. `test/bmp280_driver_qemu/` tests the BMP280 driver on a simulated I²C bus. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding, unit
 conversion and gyroscope calibration (results at the end of this section). `test/bmp280_compensate_qemu/` tests the pure-C compensation
 (`components/bmp280/bmp280_compensate.c`). It builds the firmware's own `bmp280` component with the same RISC-V
 toolchain and runs in Espressif's QEMU `esp32c3` machine (ADR-016, `docs/adr/`). Its console is UART0, because QEMU
@@ -187,6 +187,25 @@ copied from the firmware.
 
 Result 2026-12-03: `9 Tests 0 Failures 0 Ignored`. The pressure result is proven to stay below `UINT32_MAX` at compile time (`_Static_assert`). Not run in CI yet; coverage not measured. Board-level checks of
 the same code use `pc_tools/bmp280_crosscheck.py` (usage in the script header).
+
+`test/bmp280_driver_qemu/` (`bmp280.c`) is run the same way. The linker replaces the four ESP-IDF I²C functions the driver
+calls with a simulated register-based device (`test/components/fake_i2c/`, [ADR-024](docs/adr/ADR-024-driver-tests-linker-wrap.md)),
+so the driver source is the one the firmware uses. Electrical faults and real timeouts are not simulated.
+
+| Test | Result |
+|---|---|
+| Init: device address, address length, ACK check and clock, all 12 calibration values, sleep mode written before `config` | Pass (QEMU) |
+| Init rejects chip IDs 0x60, 0x00, 0xFF; `dig_T1` or `dig_P1` = 0; a read-back mismatch of each settings register; a BME280 is named in the log | Pass (QEMU) |
+| Bus error in each of the 5 init transfers: code passed on, device removed, init works again afterwards. Adding the device fails: no transfer, no handle. Removing it fails: logged, first error returned, the device stays attached | Pass (QEMU) |
+| NULL arguments and calls without init are rejected without bus traffic; an old handle in the instance is cleared | Pass (QEMU) |
+| `bmp280_read_raw()`: pressure and temperature in one burst; conversion running, lost settings and bus errors leave the output unchanged | Pass (QEMU) |
+| `bmp280_compensate()`: an invalid pressure becomes `ESP_ERR_INVALID_RESPONSE` | Pass (QEMU) |
+| Every transfer gets the caller's timeout (checked after every test) | Pass (QEMU) |
+
+Result 2026-12-20: `16 Tests 0 Failures 0 Ignored`. 25 errors were built into a copy of the driver one at a time; each made
+at least one test fail. Nine of them come from the independent review and passed the first version of the tests unnoticed
+([list](docs/reviews/2026-12-20-bmp280-driver-tests.md)). This shows that these 25 errors are found, not that every error is.
+Not run in CI; coverage not measured.
 
 `test/mpu6500_convert_qemu/` (`mpu6500_convert.c` and `mpu6500_calib.c`) is run the same way. Expected conversion values come from
 exact fractions computed in Python with the sensitivities of PS-MPU-6500A.
@@ -278,7 +297,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 7–10 above. Next: tests of the driver error paths with a simulated I²C bus, then the LCD (Step 7). Running the QEMU unit tests in CI is postponed.
+Steps 7–10 above. Next: tests of the error paths of the MPU-6500 with the simulated I²C bus, then the LCD (Step 7). Running the QEMU unit tests in CI is postponed.
 
 ## License
 
