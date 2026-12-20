@@ -161,7 +161,7 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 
 ### Unit tests (QEMU, no board needed)
 
-Three separate ESP-IDF apps with Unity tests. `test/bmp280_driver_qemu/` tests the BMP280 driver on a simulated I²C bus. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding, unit
+Four separate ESP-IDF apps with Unity tests. `test/bmp280_driver_qemu/` and `test/mpu6500_driver_qemu/` test the two sensor drivers on a simulated I²C bus. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding, unit
 conversion and gyroscope calibration (results at the end of this section). `test/bmp280_compensate_qemu/` tests the pure-C compensation
 (`components/bmp280/bmp280_compensate.c`). It builds the firmware's own `bmp280` component with the same RISC-V
 toolchain and runs in Espressif's QEMU `esp32c3` machine (ADR-016, `docs/adr/`). Its console is UART0, because QEMU
@@ -207,6 +207,25 @@ at least one test fail. Nine of them come from the independent review and passed
 ([list](docs/reviews/2026-12-20-bmp280-driver-tests.md)). This shows that these 25 errors are found, not that every error is.
 Not run in CI; coverage not measured.
 
+`test/mpu6500_driver_qemu/` (`mpu6500.c`) uses the same simulated bus. Every register starts with the value 0xA5, as if an
+earlier firmware had left it, so a missing write is noticed.
+
+| Test | Result |
+|---|---|
+| Init: device address, address length, ACK check and clock; exactly the 15 intended registers are written, power management first, accelerometer offsets never; all four codes of both ranges, and conversion with the same ranges; accelerometer offset registers logged | Pass (QEMU) |
+| Init rejects WHO_AM_I 0x68 (MPU-6050), 0x71, 0x00, 0xFF without writing to the device; unknown ranges without using the bus; a read-back mismatch of each of the 15 registers | Pass (QEMU) |
+| Bus error in each of the 22 init transfers: code passed on, failing step logged, device removed, init works again afterwards. Adding the device fails: no transfer, no handle. Removing it fails: logged, first error returned, the device stays attached | Pass (QEMU) |
+| NULL arguments and calls without init are rejected without bus traffic; an old handle and an old gyroscope offset in the instance are cleared | Pass (QEMU) |
+| `mpu6500_read_raw()`: all axes in one burst, lost settings (each register alone, also when they are lost between the two transfers) and bus errors leave the output unchanged | Pass (QEMU) |
+| `mpu6500_calibrate_gyro()`: time of the first sample and between samples, 260 samples, average over changing samples; movement in the last sample, too large an offset, a bus error and lost settings keep the stored offsets | Pass (QEMU) |
+| Every transfer gets the caller's timeout (checked after every test) | Pass (QEMU) |
+
+Result 2026-12-20: `20 Tests 0 Failures 0 Ignored`. 57 errors were built into a copy of the driver one at a time; 56 made
+at least one test fail. Eleven of them come from the independent review and passed the first version of the tests unnoticed
+([list](docs/reviews/2026-12-20-mpu6500-driver-tests.md), also the one not detected, which does not change the result for
+the caller). This shows that these 56 errors are found, not that every error is.
+Not run in CI; coverage not measured.
+
 `test/mpu6500_convert_qemu/` (`mpu6500_convert.c` and `mpu6500_calib.c`) is run the same way. Expected conversion values come from
 exact fractions computed in Python with the sensitivities of PS-MPU-6500A.
 
@@ -221,7 +240,7 @@ exact fractions computed in Python with the sensitivities of PS-MPU-6500A.
 | Calibration: average per axis and rounding, 70 000 samples at the range ends, restart, no samples | Pass (QEMU) |
 | Calibration limits: conversion to counts; at and just above each limit, every axis, both signs; a rejected result keeps the old offset | Pass (QEMU) |
 | Offset subtraction per axis and at the largest possible difference (±65 535 counts) | Pass (QEMU) |
-| `mpu6500_calibrate_gyro()`: NULL, missing init, 0 samples and limits out of range are rejected (the sampling loop and the repetition in `main.c` are tested on the board only); `mpu6500_init()` clears an old offset | Pass (QEMU) |
+| `mpu6500_calibrate_gyro()`: NULL, missing init, 0 samples and limits out of range are rejected (the sampling loop is tested in `test/mpu6500_driver_qemu/`, the repetition in `main.c` on the board only); `mpu6500_init()` clears an old offset | Pass (QEMU) |
 
 Result 2026-12-13: `22 Tests 0 Failures 0 Ignored`. Errors were built in on purpose to check the tests, and each made at
 least one test fail: wrong rounding of negative values, exchanged ranges, no spread check, no absolute value in the offset
@@ -297,7 +316,7 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 
 ## Future work
 
-Steps 7–10 above. Next: tests of the error paths of the MPU-6500 with the simulated I²C bus, then the LCD (Step 7). Running the QEMU unit tests in CI is postponed.
+Steps 7–10 above. Next: the LCD (Step 7). Running the QEMU unit tests in CI is postponed.
 
 ## License
 

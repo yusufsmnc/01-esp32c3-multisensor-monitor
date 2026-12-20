@@ -304,7 +304,7 @@ static void test_limit_in_counts(void)
     TEST_ASSERT_EQUAL_INT32(262000, counts);
 }
 
-/* Only the checks before the first bus access: the sampling itself is tested on the board. */
+/* Only the checks before the first bus access: the sampling is tested in test/mpu6500_driver_qemu and on the board. */
 /* Verifies: SRS-MPU-006 */
 static void test_calibrate_rejects_bad_arguments_and_state(void)
 {

@@ -8,7 +8,7 @@
 #include <string.h>
 
 #define FAKE_REG_COUNT     (256U)
-#define FAKE_MAX_TRANSFERS (64U) /* More than any driver call sequence under test needs. */
+#define FAKE_MAX_TRANSFERS (1024U) /* More than any driver call sequence under test needs. */
 #define FAKE_GARBAGE       (0xA5)
 
 typedef struct {
@@ -23,6 +23,8 @@ typedef struct {
     i2c_device_config_t dev_cfg;
     uint32_t transfers;
     int timeouts[FAKE_MAX_TRANSFERS];
+    fake_i2c_transfer_t log[FAKE_MAX_TRANSFERS];
+    fake_i2c_after_transfer_t after_transfer;
     uint32_t writes;
     fake_i2c_write_t write_log[FAKE_MAX_TRANSFERS];
     uint32_t misuse;
@@ -55,16 +57,26 @@ static esp_err_t misuse(void)
     return ESP_ERR_INVALID_ARG;
 }
 
-/* Count the transfer, remember its timeout and return the injected error if this one must fail. */
-static esp_err_t begin_transfer(int timeout_ms)
+/* Count the transfer, remember its timeout, address, length and time, and return the injected error if this one must
+ * fail. */
+static esp_err_t begin_transfer(int timeout_ms, uint8_t reg, size_t read_len)
 {
     if (s_fake.transfers >= FAKE_MAX_TRANSFERS) {
         return misuse();
     }
     s_fake.timeouts[s_fake.transfers] = timeout_ms;
+    s_fake.log[s_fake.transfers] = (fake_i2c_transfer_t){.reg = reg, .read_len = read_len, .tick = xTaskGetTickCount()};
     s_fake.transfers++;
 
     return (s_fake.transfers == s_fake.fail_at) ? s_fake.fail_err : ESP_OK;
+}
+
+/* Let the test change registers between this transfer and the next one. */
+static void end_transfer(void)
+{
+    if (s_fake.after_transfer != NULL) {
+        s_fake.after_transfer(s_fake.transfers);
+    }
 }
 
 void fake_i2c_reset(void)
@@ -109,6 +121,18 @@ void fake_i2c_fail_add_device(esp_err_t err)
 void fake_i2c_fail_rm_device(esp_err_t err)
 {
     s_fake.rm_err = err;
+}
+
+void fake_i2c_set_after_transfer(fake_i2c_after_transfer_t callback)
+{
+    s_fake.after_transfer = callback;
+}
+
+fake_i2c_transfer_t fake_i2c_get_transfer(uint32_t index)
+{
+    const fake_i2c_transfer_t none = {0};
+
+    return (index < s_fake.transfers) ? s_fake.log[index] : none;
 }
 
 uint32_t fake_i2c_transfer_count(void)
@@ -202,7 +226,7 @@ esp_err_t __wrap_i2c_master_transmit(i2c_master_dev_handle_t i2c_dev, const uint
         return misuse();
     }
 
-    const esp_err_t err = begin_transfer(xfer_timeout_ms);
+    const esp_err_t err = begin_transfer(xfer_timeout_ms, write_buffer[0], 0U);
     if (err == ESP_OK) {
         const uint8_t reg = write_buffer[0];
 
@@ -213,6 +237,7 @@ esp_err_t __wrap_i2c_master_transmit(i2c_master_dev_handle_t i2c_dev, const uint
             s_fake.regs[reg] = write_buffer[1];
         }
     }
+    end_transfer();
 
     return err;
 }
@@ -226,7 +251,7 @@ esp_err_t __wrap_i2c_master_transmit_receive(i2c_master_dev_handle_t i2c_dev, co
         return misuse();
     }
 
-    const esp_err_t err = begin_transfer(xfer_timeout_ms);
+    const esp_err_t err = begin_transfer(xfer_timeout_ms, write_buffer[0], read_size);
     if (err != ESP_OK) {
         memset(read_buffer, FAKE_GARBAGE, read_size);
     } else {
@@ -234,6 +259,7 @@ esp_err_t __wrap_i2c_master_transmit_receive(i2c_master_dev_handle_t i2c_dev, co
             read_buffer[i] = s_fake.regs[(write_buffer[0] + i) % FAKE_REG_COUNT];
         }
     }
+    end_transfer();
 
     return err;
 }

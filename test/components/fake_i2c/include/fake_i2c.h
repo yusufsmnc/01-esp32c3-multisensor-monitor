@@ -16,12 +16,24 @@
 
 #include "driver/i2c_master.h"
 #include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 /** One register write seen on the bus. */
 typedef struct {
     uint8_t reg;
     uint8_t value;
 } fake_i2c_write_t;
+
+/** One transfer seen on the bus, also a failed one. */
+typedef struct {
+    uint8_t reg;     /**< First register. */
+    size_t read_len; /**< Bytes read; 0 for a write. */
+    TickType_t tick; /**< FreeRTOS tick count at the start of the transfer. */
+} fake_i2c_transfer_t;
+
+/** Called after every transfer with its number (1 = first). May set registers, must not start a transfer. */
+typedef void (*fake_i2c_after_transfer_t)(uint32_t nth);
 
 /** Clear registers, injected faults, counters and the attached device. Call before every test. */
 void fake_i2c_reset(void);
@@ -50,6 +62,12 @@ void fake_i2c_fail_add_device(esp_err_t err);
 /** Make i2c_master_bus_rm_device() return @p err; the device then stays attached. */
 void fake_i2c_fail_rm_device(esp_err_t err);
 
+/** Call @p callback after every transfer until fake_i2c_reset(); NULL for none. Simulates a sensor that changes. */
+void fake_i2c_set_after_transfer(fake_i2c_after_transfer_t callback);
+
+/** Transfer number @p index (0 = first); all 0 if there was no such transfer. */
+fake_i2c_transfer_t fake_i2c_get_transfer(uint32_t index);
+
 /** Number of transfers since fake_i2c_reset(), failed ones included. */
 uint32_t fake_i2c_transfer_count(void);
 
@@ -76,7 +94,7 @@ uint32_t fake_i2c_count_other_timeouts(int timeout_ms);
  * - wrong bus handle, wrong or removed device handle (undefined behaviour in the real driver), NULL pointer;
  * - SCL clock 0, read length 0;
  * - valid for the real driver but not simulated: a second attached device, a write that is not {register, value}, a
- *   register address that is not one byte, more than 64 transfers after a reset.
+ *   register address that is not one byte, more than 1024 transfers after a reset.
  */
 uint32_t fake_i2c_misuse_count(void);
 
