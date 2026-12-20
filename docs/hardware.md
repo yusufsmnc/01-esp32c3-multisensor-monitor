@@ -58,7 +58,8 @@ Expected I²C addresses: **0x76** (BMP280) and **0x68** (MPU-6500).
 
 16x2 1602A (HD44780), 4-bit parallel, RW → GND, contrast through a 10 kΩ potentiometer. The supply is assumed to
 be 5 V (**not verified**, checked in Step 7). Because RW is tied to GND, the LCD only receives data and never drives
-5 V onto an ESP32-C3 pin.
+its data lines. Its internal pull-ups on RS and D4–D7 remain, so a 10 kΩ pull-down on each of these lines is planned, and one
+on E to keep it low during boot (calculated from the HD44780U datasheet, not measured).
 
 ## Why strapping pins GPIO8/GPIO9 are used
 
