@@ -108,4 +108,16 @@
  */
 #define APP_I2C_POWER_UP_US (100000)
 
+/*
+ * 16x2 LCD (Step 7), HD44780 compatible, 4-bit parallel, RW tied to GND (pin choice: docs/adr/ADR-011). The module
+ * runs from 5 V and the ESP32-C3 pins are not 5 V tolerant: each of the six lines has a 10 kOhm pull-down against the
+ * pull-ups inside the display (docs/hardware.md). Expanded only in main.c, where lcd1602.h provides the types.
+ */
+#define APP_LCD_RS_GPIO (GPIO_NUM_10)
+#define APP_LCD_E_GPIO  (GPIO_NUM_5)
+#define APP_LCD_D4_GPIO (GPIO_NUM_4)
+#define APP_LCD_D5_GPIO (GPIO_NUM_3)
+#define APP_LCD_D6_GPIO (GPIO_NUM_1)
+#define APP_LCD_D7_GPIO (GPIO_NUM_0)
+
 #endif /* APP_CONFIG_H */

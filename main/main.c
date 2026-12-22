@@ -1,8 +1,8 @@
 /**
  * @file main.c
- * @brief Level 1 (Steps 1-6): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
+ * @brief Level 1 (Steps 1-7): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
  *        BMP280 forced measurement (compensated temperature and pressure) and MPU-6500 acceleration
- *        and angular rate, both once per second.
+ *        and angular rate, both once per second, and a test text on the LCD.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -32,6 +32,7 @@
 #include "app_i2c.h"
 #include "app_led.h"
 #include "bmp280.h"
+#include "lcd1602.h"
 #include "mpu6500.h"
 
 static const char *const TAG = "app";
@@ -302,13 +303,36 @@ static void wait_sensor_power_up(void)
     }
 }
 
+/* Initialises the LCD and shows a fixed test text. Blocks for about 50 ms, boot only.
+ * Bring-up only: the text is replaced by page 1 (SRS-APP-009). The 16 characters of line 1 drive every data line both
+ * ways, so a wiring fault shows: wrong characters for swapped wires, also a blank screen for a loose one.
+ * Implements: SRS-APP-015 */
+static void lcd_start(lcd1602_t *lcd)
+{
+    const lcd1602_config_t cfg = {.pin_rs = APP_LCD_RS_GPIO,
+                                  .pin_e = APP_LCD_E_GPIO,
+                                  .pin_data = {APP_LCD_D4_GPIO, APP_LCD_D5_GPIO, APP_LCD_D6_GPIO, APP_LCD_D7_GPIO}};
+
+    if (lcd1602_init(lcd, &cfg) == ESP_OK) { /* Error already logged by the driver. */
+        esp_err_t err = lcd1602_write(lcd, 0U, 0U, "0123456789ABCDEF");
+
+        if (err == ESP_OK) {
+            err = lcd1602_write(lcd, 1U, 0U, "LCD test line 2");
+        }
+        if (err != ESP_OK) {
+            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+            ESP_LOGW(TAG, "lcd: write failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
+        }
+    }
+}
+
 /**
  * ESP-IDF entry point, called once by the startup code in the main task (priority 1, stack
- * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button and I2C bus, waits for the sensor
- * power-up time, scans the bus once and initialises the BMP280 and the MPU-6500 incl. gyroscope calibration. Then runs
- * the 10 ms main loop forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat (LED
- * toggle + log) and the start of a BMP280 forced measurement and one MPU-6500 read. Never returns. Init failures are
- * logged and the loop keeps running without that part.
+ * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button, LCD and I2C bus, waits for the
+ * sensor power-up time, scans the bus once and initialises the BMP280 and the MPU-6500 incl. gyroscope calibration.
+ * Then runs the 10 ms main loop forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat
+ * (LED toggle + log) and the start of a BMP280 forced measurement and one MPU-6500 read. Never returns. Init failures
+ * are logged and the loop keeps running without that part.
  *
  * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-006, SRS-APP-007, SRS-APP-008
  */
@@ -322,6 +346,9 @@ void app_main(void)
      * A failed button simply never reports events (app_button_poll). */
     const bool led_ok = (app_led_init() == ESP_OK);
     (void)app_button_init(); /* Result already logged by the module. */
+    /* LCD (Step 7). Not essential either. Before the sensors: their init and calibration can take seconds. */
+    static lcd1602_t s_lcd = {0}; /* Static storage like the sensor instances below. */
+    lcd_start(&s_lcd);
     /* I2C bus + one scan at boot (Step 4). Not essential: on failure the error is logged by the
      * module and the main loop keeps running, like the LED and button above. */
     uint32_t i2c_found = 0U;

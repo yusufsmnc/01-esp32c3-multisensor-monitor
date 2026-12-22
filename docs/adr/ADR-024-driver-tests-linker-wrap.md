@@ -2,7 +2,8 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-20
-- **Implemented in:** `test/components/fake_i2c/`, `test/bmp280_driver_qemu/`, `test/mpu6500_driver_qemu/`
+- **Implemented in:** `test/components/fake_i2c/`, `test/bmp280_driver_qemu/`, `test/mpu6500_driver_qemu/`,
+  `test/components/fake_lcd/`, `test/lcd1602_driver_qemu/`
 
 ## Context
 
@@ -36,4 +37,7 @@ the driver.
 - Not simulated: electrical faults, real timeouts, sensor timing. These stay board tests (Step 8).
 - The MPU-6500 driver tests use the same component. They added a log of all transfers (register, length, time) and a
   callback after each transfer, so that a test can change registers between two transfers.
+- The LCD driver tests (2026-12-22) use the same method with a second component, `fake_lcd`. It replaces the GPIO, delay and
+  time functions and decodes the pin changes like the display controller. Time is simulated there. ESP-IDF itself calls some
+  of these functions, so outside a test they call the original.
 - Moving the drivers to the STM32 (Level 3) needs a bus layer anyway; option 2 is considered again then.
