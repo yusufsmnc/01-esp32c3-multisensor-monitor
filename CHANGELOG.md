@@ -14,7 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MPU-6500 driver tests on the same simulated bus (`test/mpu6500_driver_qemu/`): 20 tests of init, readout, detection of
   lost settings, calibration sampling and argument checks. The firmware behaviour is unchanged.
 - LCD driver component (`components/lcd1602/`): initialises a 16x2 HD44780 display over a write-only 4-bit interface and
-  writes text at a position. At boot the application shows a fixed test text; the measured values follow.
+  writes text at a position.
+- LCD page 1 (`components/lcd_page/`): temperature, pressure and the state of both sensors, updated once per second. Dashes
+  and `ERR` replace the values of a failed sensor. 11 QEMU tests (`test/lcd_page_qemu/`). The heartbeat log line has a new
+  field `lcd_us`, the duration of the update.
 - LCD driver tests on a simulated display in QEMU (`test/lcd1602_driver_qemu/`, `test/components/fake_lcd/`): 16 tests of
   the init sequence, bus timing, ESP32 resets in the middle of a transfer and argument checks.
 

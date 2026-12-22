@@ -30,7 +30,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | 4 | I²C bus scan | Done, tested on board (incl. error paths) |
 | 5 | BMP280 driver (temperature, pressure) | Done, tested on board; untested error paths are listed under Known issues and in [docs/SRS.md](docs/SRS.md) |
 | 6 | MPU-6500 driver (acceleration, angular rate, gyroscope zero calibration) | Done, tested on board; untested error paths are listed in [docs/SRS.md](docs/SRS.md) |
-| 7 | LCD (HD44780, 4-bit parallel) | In progress: driver shows a test text on the board, measured values follow |
+| 7 | LCD (HD44780, 4-bit parallel) | In progress: page 1 (temperature, pressure, sensor states) works on the board, page 2 (acceleration, angular rate) follows |
 | 8 | Sensor-loss handling + system mode state machine | Planned |
 | 9 | Driver / app / config separation | Planned |
 | 10 | RAM / flash / timing measurements | Planned |
@@ -42,7 +42,7 @@ errors, Cppcheck with the MISRA C:2012 addon, and clang-format.
 | ESP32-C3 SuperMini (ESP32-C3FN4, rev v0.4, 4 MB flash) | Console on internal USB-Serial/JTAG | In use |
 | BMP280 module | Temperature + pressure (no humidity) | Connected, I²C 0x76, chip ID 0x58, calibration readout, settings write-verify, raw forced-mode readout and compensated °C/hPa verified |
 | GY-521 module, labelled MPU-6050 | 3-axis accelerometer + gyroscope. The chip is an **MPU-6500**: WHO_AM_I reads 0x70 instead of 0x68 ([ADR-019](docs/adr/ADR-019-mpu6500-on-gy521-module.md)) | Connected, I²C 0x68 |
-| 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot, 5 V supply | Connected, test text visible |
+| 16x2 HD44780 LCD | 4-bit parallel, RW tied to GND, 10 kΩ contrast pot, 5 V supply | Connected, page 1 visible |
 
 ### Pin assignment
 
@@ -67,6 +67,7 @@ flowchart LR
     main --> bmp["components/bmp280<br/>driver (I²C) + compensate (pure C)"]
     main --> mpu["components/mpu6500<br/>driver (I²C): identity, settings, raw data,<br/>unit conversion, gyro calibration"]
     main --> lcd["components/lcd1602<br/>16x2 display, 4-bit GPIO, write-only"]
+    main --> page["components/lcd_page<br/>text of the LCD pages (pure C)"]
     bmp -.->|bus handle| i2c
     mpu -.->|bus handle| i2c
     cfg["app_config.h<br/>pins, periods"] -.-> main
@@ -161,12 +162,15 @@ E (1234) led: init: gpio config failed (err=ESP_ERR_INVALID_ARG/0x102)
 | LCD: 5 resets with the display still powered; 3 cold starts (USB unplugged and replugged) (2026-12-22, same build, sensors disconnected) → text correct each time | Pass |
 | LCD with both sensors connected (2026-12-22, build after the review fixes) → LCD text correct, scan `found=2`, both sensors initialised, gyroscope calibrated, all samples without an error, `stack_free_min_bytes=3148` as in 0.5.0 | Pass |
 | LCD: RESET pressed while a temporary build writes to the display without a pause (2026-12-22) → 10 of 10 restarts show a new random number and the second line correctly | Pass |
+| LCD page 1 (2026-12-22): dashes at boot, then the values of the log; `lcd_us` 2466 to 2501 µs per update (limit 5000 µs); `stack_free_min_bytes=3148` as before | Pass |
+| LCD page 1: SDA of one sensor pulled while running (2026-12-22) → `ERR` for this sensor, dashes instead of the BMP280 values, the other sensor continues; `OK` again after reconnecting | Pass (both sensors) |
+| LCD init error (2026-12-22, temporary build with RS = GPIO30) → one `lcd1602: init: failed` line, heartbeat and both sensors continue | Pass |
 | Sensor power-up wait: bus scan 120 ms after `i2c: init` (log timestamps) | Pass after a reset; after a cold start the sensor works (3 times, row above), timing not captured |
 | CI gates: deliberate formatting / MISRA violation fails the matching check | Pass |
 
 ### Unit tests (QEMU, no board needed)
 
-Five separate ESP-IDF apps with Unity tests. `test/bmp280_driver_qemu/` and `test/mpu6500_driver_qemu/` test the two sensor drivers on a simulated I²C bus, `test/lcd1602_driver_qemu/` tests the LCD driver on a simulated display. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding, unit
+Six separate ESP-IDF apps with Unity tests. `test/bmp280_driver_qemu/` and `test/mpu6500_driver_qemu/` test the two sensor drivers on a simulated I²C bus, `test/lcd1602_driver_qemu/` tests the LCD driver on a simulated display, `test/lcd_page_qemu/` the text shown on it. `test/mpu6500_convert_qemu/` tests the MPU-6500 decoding, unit
 conversion and gyroscope calibration (results at the end of this section). `test/bmp280_compensate_qemu/` tests the pure-C compensation
 (`components/bmp280/bmp280_compensate.c`). It builds the firmware's own `bmp280` component with the same RISC-V
 toolchain and runs in Espressif's QEMU `esp32c3` machine (ADR-016, `docs/adr/`). Its console is UART0, because QEMU
@@ -248,6 +252,12 @@ Result 2026-12-22: `16 Tests 0 Failures 0 Ignored`. 69 errors were built into a 
 least one test fail and 3 (removed NULL checks) crashed the test app. This shows that these 69 errors are found, not that
 every error is. Not covered: interrupts disabled for too long. The independent review found two errors in the driver that the
 first version of the tests missed ([list](docs/reviews/2026-12-22-lcd1602-driver.md)). Not run in CI; coverage not measured.
+
+`test/lcd_page_qemu/` (`lcd_page.c`) checks the text of page 1: all nine pairs of sensor states, dashes instead of old values,
+rounding, values that do not fit, and every 0.01 °C and every Pa of the BMP280 range.
+Result 2026-12-22: `11 Tests 0 Failures 0 Ignored`. 31 errors were built into a copy of the code one at a time; 29 made at
+least one test fail and 2 (removed NULL checks) crashed the test app. Not covered: numbers without a decimal point, which only page 2 will use, and the
+error branches in `main.c` ([review](docs/reviews/2026-12-22-lcd-page1.md)). Not run in CI; coverage not measured.
 
 `test/mpu6500_convert_qemu/` (`mpu6500_convert.c` and `mpu6500_calib.c`) is run the same way. Expected conversion values come from
 exact fractions computed in Python with the sensitivities of PS-MPU-6500A.
@@ -337,12 +347,12 @@ Release build, ESP-IDF v6.1.1, `idf.py size` (identical locally and in CI):
 - The gyroscope offset is measured only at boot. It changes with temperature (0.24 °/s per °C according to the datasheet),
   which is not corrected. A slow constant rotation during the calibration is taken for an offset.
 
-- The LCD cannot answer (RW at GND), so a missing or wrongly wired display is not detected. Not tested on the board yet: an
-  LCD init error (SRS-APP-015). The width of the E pulse has not been measured.
+- The LCD cannot answer (RW at GND), so a missing or wrongly wired display is not detected. After an
+  LCD error the display is not used again until the ESP32 is reset, and it can keep showing old text. The width of the E pulse has not been measured.
 
 ## Future work
 
-Steps 7–10 above. Next: measured values on the LCD (Step 7). Running the QEMU unit tests in CI is postponed.
+Steps 7–10 above. Next: page 2 of the LCD and page change with the BOOT button (Step 7). Running the QEMU unit tests in CI is postponed.
 
 ## License
 

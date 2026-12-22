@@ -70,7 +70,7 @@ A failure that persists must not flood the console (and the console must not slo
 | `app` | I | `reset: reason=<NAME> code=<n>` |
 | `app` | I | `button: pressed presses=<n>` / `button: released held_ms=<n>\|unknown` (`unknown`: held since boot, start not seen) |
 | `app` | W | `led: set failed (err=...)` |
-| `app` | I | `alive: count=<n> uptime_ms=<n> led=on\|off\|n/a stack_free_min_bytes=<n>` |
+| `app` | I | `alive: count=<n> uptime_ms=<n> led=on\|off\|n/a stack_free_min_bytes=<n> lcd_us=<n>` (`lcd_us`: duration of the LCD update in this heartbeat, 0 without a working LCD) |
 | `led` | I / E | `init: gpio=<n> active_level=<0\|1>` / `init: gpio config failed (err=...)` |
 | `button` | I / E | `init: gpio=<n> active_level=<0\|1> debounce_ms=<n> pressed=<0\|1>` / `init: gpio config failed (err=...)` |
 | `i2c` | I / E | `init: sda=<n> scl=<n> port=<n>` / `init: bus create failed (err=...)` |
@@ -84,4 +84,4 @@ A failure that persists must not flood the console (and the console must not slo
 | `mpu6500` | W | `read: settings lost smplrt_div=0x<hh> … accel_config2=0x<hh> (err=...)` (values read from the sensor) |
 | `app` | I / W | `mpu6500: sample accel_x_mg=<n> … gyro_z_centi_dps=<n> calibrated=<0\|1>` (0.01 °/s, gyroscope offset subtracted), `mpu6500: raw accel_x=<n> … gyro_z=<n>` (sensor counts, without offset correction) / `mpu6500: read\|convert failed (err=...)`, `mpu6500: not calibrated attempts=<n> (err=...)` |
 | `lcd1602` | I / E | `init: sent rs=<n> e=<n> d4=<n> d5=<n> d6=<n> d7=<n>` (GPIO numbers; `sent`: the display cannot answer) / `init: failed (err=...)` |
-| `app` | W | `lcd: write failed (err=...)` |
+| `app` | W | `lcd: write failed (err=...)` (once; the LCD is then no longer used) |
