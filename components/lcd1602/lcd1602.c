@@ -282,7 +282,11 @@ esp_err_t lcd1602_write(lcd1602_t *lcd, uint8_t row, uint8_t col, const char *te
     }
 
     if (err == ESP_OK) {
-        const uint32_t line_addr = (row == 0U) ? 0U : LCD_LINE2_ADDR;
+        uint32_t line_addr = 0U;
+
+        if (row != 0U) {
+            line_addr = LCD_LINE2_ADDR;
+        }
         err = send_byte(lcd, 0U, LCD_CMD_SET_DDRAM | (line_addr + (uint32_t)col), LCD_WAIT_EXEC_US);
 
         for (uint32_t pos = 0U; (pos < len) && (err == ESP_OK); pos++) {
