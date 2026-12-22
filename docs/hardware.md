@@ -21,8 +21,8 @@ with how it was confirmed on the actual board.
 | Power LED (red) | — | VSYS → resistor → LED → GND | always on | Yes |
 | I²C SDA | GPIO6 | Module pull-ups to 3.3 V (values not verified) | — | Yes: bus scan finds both sensors |
 | I²C SCL | GPIO7 | Module pull-ups to 3.3 V (values not verified) | — | Yes: bus scan finds both sensors |
-| LCD RS / E | GPIO10 / GPIO5 | Direct, LCD RW tied to GND | — | No: wired in Step 7 |
-| LCD D4 / D5 / D6 / D7 | GPIO4 / GPIO3 / GPIO1 / GPIO0 | Direct | — | No: wired in Step 7 |
+| LCD RS / E | GPIO10 / GPIO5 | Direct, 10 kΩ pull-down on each; LCD RW tied to GND | — | Yes: test text visible, 2026-12-22 |
+| LCD D4 / D5 / D6 / D7 | GPIO4 / GPIO3 / GPIO1 / GPIO0 | Direct, 10 kΩ pull-down on each | — | Yes: test text visible, 2026-12-22 |
 | Spare | GPIO20, GPIO21, GPIO2 | GPIO21 = UART0 TX, GPIO2 = strapping pin | — | — |
 
 Configuration constants: [`main/app_config.h`](../main/app_config.h). The reasons for this pin choice are in
@@ -54,12 +54,27 @@ Expected I²C addresses: **0x76** (BMP280) and **0x68** (MPU-6500).
 | Pull-up resistor values on the modules | Not verified |
 | Addresses 0x76 and 0x68 | Verified on board 2026-11-29: boot scan finds exactly 0x68 and 0x76 |
 
-## LCD wiring (Step 7, planned)
+## LCD wiring (Step 7)
 
-16x2 1602A (HD44780), 4-bit parallel, RW → GND, contrast through a 10 kΩ potentiometer. The supply is assumed to
-be 5 V (**not verified**, checked in Step 7). Because RW is tied to GND, the LCD only receives data and never drives
-its data lines. Its internal pull-ups on RS and D4–D7 remain, so a 10 kΩ pull-down on each of these lines is planned, and one
-on E to keep it low during boot (calculated from the HD44780U datasheet, not measured).
+16x2 1602A module (marked "1602A V2.0"), HD44780 compatible, 4-bit parallel, write-only.
+
+| LCD pin | Connected to |
+|---|---|
+| 1 VSS, 5 RW, 16 K | GND |
+| 2 VDD, 15 A | 5V |
+| 3 V0 | Wiper of a 10 kΩ potentiometer between 5V and GND (contrast) |
+| 4 RS, 6 E | GPIO10, GPIO5, each with 10 kΩ to GND |
+| 11 D4, 12 D5, 13 D6, 14 D7 | GPIO4, GPIO3, GPIO1, GPIO0, each with 10 kΩ to GND |
+| 7–10 D0–D3 | Not connected |
+
+- **Pull-downs:** the module runs from 5 V and the ESP32-C3 pins are not 5 V tolerant. With RW at GND the LCD never drives
+  its data lines, but its internal pull-ups on RS and D4–D7 remain. At the largest pull-up current of the HD44780U datasheet
+  (250 µA), 10 kΩ keeps the line at 2.5 V while the ESP32 pin is an input. The pull-down on E keeps it LOW during boot.
+- **Levels:** the ESP32-C3 outputs at least 2.64 V HIGH and at most 0.33 V LOW; the HD44780U at 5 V needs 2.2 V and 0.6 V.
+- **Backlight:** the resistor R9 (marked "101", 100 Ω) is on the module next to the A and K pins.
+
+Verified on the board 2026-12-22: backlight, contrast and text on both lines. **Not measured:** all voltages and currents
+above are calculated from the datasheets, and R9 is assumed to be in series with the backlight LED.
 
 ## Why strapping pins GPIO8/GPIO9 are used
 

@@ -1,6 +1,6 @@
 # ADR-011: I²C and LCD pin assignment, sensor power and addresses
 
-- **Status:** accepted (pin plan approved 2026-11-29; wiring not done yet)
+- **Status:** accepted (pin plan approved 2026-11-29; wired and verified on the board: I²C 2026-11-29, LCD 2026-12-22)
 - **Date:** 2026-11-29
 - **Implemented in:** `docs/hardware.md` (this change); `main/app_config.h` follows in Step 4 (I²C) and Step 7 (LCD)
 
@@ -67,7 +67,7 @@ Constraints on the ESP32-C3 SuperMini:
   - MPU-6050 (GY-521) module: pin labels (VCC/GND/SCL/SDA/XDA/XCL/AD0/INT); behaviour with 3.3 V on VCC
     if the module has an on-board regulator (dropout).
   - Values of the on-module pull-up resistors (both modules' pull-ups end up in parallel on the bus).
-  - LCD supply voltage (5 V assumed; checked in Step 7).
+  - LCD supply voltage: the module works from 5 V (2026-12-22; voltage not measured, see `docs/hardware.md`).
   - The addresses 0x68 and 0x76 themselves (checked by the Step 4 scan).
 - Revisit if the scan shows a different address, a module does not run at 3.3 V, or the LCD turns out to be a
   3.3 V module.

@@ -1,6 +1,6 @@
 # Software Requirements Specification (SRS)
 
-Project: ESP32-C3 multi-sensor monitor (Level 1) · Document status: draft, covers Step 5 (BMP280) and Step 6 (MPU-6500), both implemented.
+Project: ESP32-C3 multi-sensor monitor (Level 1) · Document status: draft, covers Step 5 (BMP280) and Step 6 (MPU-6500), both implemented, and Step 7 (LCD), in progress.
 
 ## 1. Purpose and scope
 
@@ -15,7 +15,7 @@ visible. New features get their requirements here **before** they are implemente
 | Application integration (`main/`) | `SRS-APP` | Section 4 (BMP280 and MPU-6500) |
 | Non-functional | `SRS-NFR` | Section 5 |
 | GPIO (LED, button), log format, I²C bus scan (Steps 2–4) | `SRS-GPIO`, `SRS-LOG`, `SRS-I2C` | Not written yet (planned) |
-| LCD driver (`components/lcd1602/`, Step 7) | `SRS-LCD` | Section 3b (planned) |
+| LCD driver (`components/lcd1602/`, Step 7) | `SRS-LCD` | Section 3b |
 | System modes (Step 8) | — | Written before implementation |
 
 ## 2. Conventions
@@ -35,7 +35,8 @@ visible. New features get their requirements here **before** they are implemente
 - **Evidence:** QEMU tests are named by their function in
   `test/bmp280_compensate_qemu/main/test_bmp280_compensate.c` (all 9 pass, 2026-12-03),
   `test/bmp280_driver_qemu/main/test_bmp280_driver.c` (simulated I²C bus, ADR-024; all 16 pass, 2026-12-20),
-  `test/mpu6500_driver_qemu/main/test_mpu6500_driver.c` (same simulated bus; all 20 pass, 2026-12-20)
+  `test/mpu6500_driver_qemu/main/test_mpu6500_driver.c` (same simulated bus; all 20 pass, 2026-12-20),
+  `test/lcd1602_driver_qemu/main/test_lcd1602_driver.c` (simulated display, ADR-024; all 16 pass, 2026-12-22)
   and `test/mpu6500_convert_qemu/main/` (`test_mpu6500_convert.c`, `test_mpu6500_calib.c`; all 22 pass, 2026-12-13). Board evidence is the
   matching row of the README "Test results" table, with its date.
 - **Traceability tags:** a comment line `Implements: SRS-xxx-NNN` at each implementing function (in the file header
@@ -102,13 +103,13 @@ only a person looking at the display can.
 
 | ID | Requirement | Implemented in | Method | Evidence | Status |
 |---|---|---|---|---|---|
-| SRS-LCD-001 | `lcd1602_init()` shall initialise the display with the instruction sequence for the 4-bit interface (HD figure 24): function set 0x3 three times with waits of more than 4.1 ms and 100 µs, then 0x2, then 4-bit / 2 lines / 5x8 dots, display off, clear, entry mode, display on without cursor. It shall not rely on the internal power-on reset. | — | T, D | T: recorded pin sequence. D: text visible | Planned |
-| SRS-LCD-002 | The first instruction shall be sent at least 40 ms after the start of `esp_timer` (HD: more than 40 ms after VCC reaches 2.7 V). | — | D, I | Log timestamps after a cold start | Planned |
-| SRS-LCD-003 | The display shall work after an ESP32 reset without removing its power, also if the reset interrupted a transfer between two nibbles. | — | T, D | Repeated resets while the display is being written | Planned |
-| SRS-LCD-004 | Each byte shall be sent high nibble first, with RS and data stable before E rises, E high for at least 450 ns and an E cycle of at least 1000 ns (HD bus timing at 2.7–4.5 V, the slower of the two tables). | — | T, I | T: order of the pin changes. The real pulse width needs a logic analyser or oscilloscope | Planned |
-| SRS-LCD-005 | The driver shall wait for the execution time of every instruction, because the busy flag cannot be read: at least 60 µs, and at least 2.2 ms after clear and home. Basis: 37 µs (+4 µs for data) and 1.52 ms at 270 kHz, scaled to the slowest permitted oscillator of 190 kHz. | — | T, A | T: recorded waits. A: 41 × 270/190 = 58.3 µs; 1.52 × 270/190 = 2.16 ms | Planned |
-| SRS-LCD-006 | The driver API shall return `ESP_ERR_INVALID_ARG` for a NULL pointer and for a position or text outside 16x2, without writing to the display, and `ESP_ERR_INVALID_STATE` without a successful init. | — | T | Unit tests | Planned |
-| SRS-LCD-007 | The driver shall take all six pins from the caller and shall not depend on `app_config.h` (as ADR-012). | — | T, I | Unit tests, `REQUIRES` list | Planned |
+| SRS-LCD-001 | `lcd1602_init()` shall initialise the display with the instruction sequence for the 4-bit interface (HD figure 24): function set 0x3 three times with waits of more than 4.1 ms and 100 µs, then 0x2, then 4-bit / 2 lines / 5x8 dots, display off, clear, entry mode, display on without cursor. It shall not rely on the internal power-on reset. | `send_init_sequence()` | T, D | T: `test_init_sends_the_datasheet_sequence` (every nibble, both long waits, resulting settings), `test_init_works_from_every_interface_state`; the simulated display starts with other settings and leftover characters. D: text visible on both lines (2026-12-22) | Verified |
+| SRS-LCD-002 | The first instruction shall be sent at least 40 ms after the start of `esp_timer` (HD: more than 40 ms after VCC reaches 2.7 V). | `wait_power_up()` | T, D, I | T: `test_init_waits_for_the_power_up_time` (simulated time, 8 start times before and 4 after 40 ms). D: text correct after 3 of 3 cold starts, USB unplugged and replugged (2026-12-22) | Verified |
+| SRS-LCD-003 | The display shall work after an ESP32 reset without removing its power, also if the reset interrupted a transfer between two nibbles. | `send_init_sequence()` | T, D | T: `test_reset_at_every_point_of_a_write`, `test_reset_at_every_point_of_init` (ESP32 halted after every single GPIO call, then reset), `test_init_works_from_every_interface_state`. D: temporary build that writes without a pause, RESET pressed while writing: 10 of 10 times the display showed a new random number and the second line correctly (2026-12-22) | Verified |
+| SRS-LCD-004 | Each byte shall be sent high nibble first, with RS and data stable before E rises, E high for at least 450 ns and an E cycle of at least 1000 ns (HD bus timing at 2.7–4.5 V, the slower of the two tables). | `send_nibble()`, `send_byte()` | T, I | T: the simulated display checks setup, hold and E times of every transfer in steps of 1 µs (`check_violations()`); order and RS: `test_init_sends_the_datasheet_sequence`, `test_write_sends_every_code_unchanged`. The real pulse width has not been measured (needs a logic analyser or oscilloscope) | Partial |
+| SRS-LCD-005 | The driver shall wait for the execution time of every instruction, because the busy flag cannot be read: at least 60 µs, and at least 2.2 ms after clear and home. Basis: 37 µs (+4 µs for data) and 1.52 ms at 270 kHz, scaled to the slowest permitted oscillator of 190 kHz. | `send_byte()`, `send_init_sequence()` | T, A | T: a transfer during the execution time fails any test (`check_violations()`), `test_functions_return_after_the_execution_time`; upper limits: `test_functions_do_not_block_longer_than_documented`. A: 41 × 270/190 = 58.3 µs; 1.52 × 270/190 = 2.16 ms | Verified |
+| SRS-LCD-006 | The driver API shall return `ESP_ERR_INVALID_ARG` for a NULL pointer and for a position or text outside 16x2, without writing to the display, and `ESP_ERR_INVALID_STATE` without a successful init, after a failed init (also with a NULL argument) and after a GPIO error during a write, until the next successful init. | `lcd1602_init()`, `lcd1602_write()` | T | T: `test_write_rejects_everything_outside_the_display`, `test_calls_without_successful_init_are_rejected`, `test_init_rejects_invalid_and_repeated_pins`, `test_init_passes_on_error_of_every_gpio_call`, `test_write_passes_on_error_of_every_gpio_call`, `test_write_reaches_every_position`, `test_write_keeps_the_other_characters` | Verified |
+| SRS-LCD-007 | The driver shall take all six pins from the caller and shall not depend on `app_config.h` (as ADR-012). | `lcd1602_config_t` | T, I | T: `test_pins_come_from_the_caller` (two pin sets, neither is the one of the board). I: `components/lcd1602/CMakeLists.txt` requires ESP-IDF components only | Verified |
 
 ## 4. Application integration (`main/`)
 
@@ -128,7 +129,7 @@ only a person looking at the display can.
 | SRS-APP-012 | If the init or the last measurement of a sensor failed, or no measurement has been made yet, the LCD shall show dashes instead of its values (`␣--.-C␣----.-hPa`; `␣-.--` and `␣␣␣--` per axis) and never an older value. After a failure the state shall be `ERR`, before the first measurement `--`. | — | T, D | T: formatting. D: each sensor disconnected while running | Planned |
 | SRS-APP-013 | The displayed values shall be updated once per heartbeat (1 s). One update shall take less than 5 ms, so that it fits into the 10 ms main loop. | — | D | Duration measured with `esp_timer` | Planned |
 | SRS-APP-014 | Every value shall have a fixed field width and be rounded to the nearest displayed digit, without a negative zero. A value that does not fit its field shall be shown as `*` in the whole field, never cut off. | — | T | T: range ends of both sensors, rounding cases, every line exactly 16 characters | Planned |
-| SRS-APP-015 | An LCD init error shall stop neither the main loop nor the sensor measurements. | — | D, I | Invalid pin in a temporary test build | Planned |
+| SRS-APP-015 | An LCD init error shall stop neither the main loop nor the sensor measurements. | `lcd_start()` | D, I | I: `lcd_start()` returns nothing and `app_main()` continues. D: invalid pin in a temporary test build, not done yet | Inspection only |
 
 Known limitation: a failed measurement is dropped without retry or re-init, and there is no DEGRADED mode yet
 (deviation DEV-004, closed by Step 8).
@@ -137,17 +138,17 @@ Known limitation: a failed measurement is dropped without retry or re-init, and 
 
 | ID | Requirement | Implemented in | Method | Evidence | Status |
 |---|---|---|---|---|---|
-| SRS-NFR-001 | The measurement path (driver, compensation, logging) shall use no floating-point arithmetic. The ESP32-C3 has no FPU. | `components/bmp280/`, `components/mpu6500/`, `main/main.c` | I, A | `-Wdouble-promotion` in `main`, `bmp280`, `mpu6500` and the test apps; CI fails on any warning in project code | Verified |
-| SRS-NFR-002 | Project code shall not allocate heap memory after init. The ESP-IDF I²C allocations at boot are the only exception (deviation DEV-003). | `components/bmp280/`, `components/mpu6500/`, `main/` | I | DEV-003 review of `i2c_master.c`: register transfers do not allocate | Verified |
+| SRS-NFR-001 | The measurement path (driver, compensation, logging) shall use no floating-point arithmetic. The ESP32-C3 has no FPU. | `components/bmp280/`, `components/mpu6500/`, `components/lcd1602/`, `main/main.c` | I, A | `-Wdouble-promotion` in `main`, `bmp280`, `mpu6500`, `lcd1602` and the test apps; CI fails on any warning in project code | Verified |
+| SRS-NFR-002 | Project code shall not allocate heap memory after init. The ESP-IDF I²C allocations at boot are the only exception (deviation DEV-003). | `components/bmp280/`, `components/mpu6500/`, `components/lcd1602/`, `main/` | I | DEV-003 review of `i2c_master.c`: register transfers do not allocate. `gpio_config()` and `gpio_set_level()` (LCD) do not allocate: `esp_driver_gpio/src/gpio.c` read in the review of 2026-12-22 | Verified |
 
 ## 6. Verification summary
 
 | Status | Count | IDs |
 |---|---|---|
-| Verified | 34 | BMP-001 to BMP-005, BMP-007 to BMP-012, MPU-001 to MPU-006, MPU-008 to MPU-017, APP-003 to APP-006, APP-008, NFR-001, NFR-002 |
-| Partial | 4 | BMP-006, MPU-007, APP-001, APP-007 |
-| Inspection only | 1 | APP-002 |
-| Planned | 14 | LCD-001 to LCD-007, APP-009 to APP-015 |
+| Verified | 40 | BMP-001 to BMP-005, BMP-007 to BMP-012, MPU-001 to MPU-006, MPU-008 to MPU-017, LCD-001 to LCD-003, LCD-005 to LCD-007, APP-003 to APP-006, APP-008, NFR-001, NFR-002 |
+| Partial | 5 | BMP-006, MPU-007, LCD-004, APP-001, APP-007 |
+| Inspection only | 2 | APP-002, APP-015 |
+| Planned | 6 | APP-009 to APP-014 |
 
 Planned to close the gaps: the timeout and stuck-bus paths (BMP-006, MPU-007, APP-002) are board tests for Step 8 (sensor disconnect scenario);
 the sensor power loss behind BMP-009 is repeated there on the board.
@@ -170,3 +171,4 @@ the sensor power loss behind BMP-009 is repeated there on the board.
 | 2026-12-20 | BMP280 driver tests on a simulated I²C bus (ADR-024): SRS-BMP-001, 002, 004, 005, 008, 009 and 011 → Verified, SRS-BMP-006 Inspection only → Partial. SRS-BMP-005 limited to the driver API in `bmp280.h`, as SRS-MPU-006; the pure calculation functions in `bmp280_compensate.h` do not check for NULL. SRS-BMP-004 states the exception of a rejected removal (independent review R-02). |
 | 2026-12-20 | MPU-6500 driver tests on the same simulated bus: SRS-MPU-001 to 006, 008, 011, 012 and 016 → Verified, SRS-MPU-007 Inspection only → Partial. SRS-MPU-005 states the exception of a rejected removal, as SRS-BMP-004. Independent review: SRS-MPU-013 extended by the start-up wait the driver already had, SRS-MPU-008 separates the burst from its purpose. |
 | 2026-12-20 | LCD requirements (SRS-LCD-001 to 007, SRS-APP-009 to 015) added before the implementation (Step 7). |
+| 2026-12-22 | LCD driver: SRS-LCD-001 to 003 and 005 to 007 Planned → Verified, SRS-LCD-004 → Partial, SRS-APP-015 → Inspection only. Test added as method of SRS-LCD-002. SRS-LCD-006 extended by the state after a failed init and after a write error (independent review R-01, R-02). |
