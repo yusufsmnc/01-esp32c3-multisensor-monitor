@@ -2,7 +2,7 @@
  * @file main.c
  * @brief Level 1 (Steps 1-7): boot banner, heartbeat log + LED blink, debounced button, I2C bus scan,
  *        BMP280 forced measurement (compensated temperature and pressure) and MPU-6500 acceleration
- *        and angular rate, both once per second, and a test text on the LCD.
+ *        and angular rate, both once per second, and page 1 (temperature, pressure, sensor states) on the LCD.
  *
  * Log format (docs/logging.md): the module is the ESP-IDF TAG, the message is
  * "event: detail key=value ... (err=NAME/0xHEX)".
@@ -33,6 +33,7 @@
 #include "app_led.h"
 #include "bmp280.h"
 #include "lcd1602.h"
+#include "lcd_page.h"
 #include "mpu6500.h"
 
 static const char *const TAG = "app";
@@ -40,6 +41,8 @@ static const char *const TAG = "app";
 /* The heartbeat runs every HEARTBEAT_LOOPS iterations of the 10 ms main loop. */
 _Static_assert((APP_HEARTBEAT_PERIOD_MS % APP_LOOP_PERIOD_MS) == 0U,
                "heartbeat period must be a multiple of the loop period");
+_Static_assert((LCD_PAGE_ROWS == LCD1602_ROWS) && (LCD_PAGE_COLS == LCD1602_COLS),
+               "a page must fill the display exactly");
 #define HEARTBEAT_LOOPS (APP_HEARTBEAT_PERIOD_MS / APP_LOOP_PERIOD_MS)
 
 static const char *reset_reason_to_str(esp_reset_reason_t reason)
@@ -177,8 +180,9 @@ static bool mpu_calibrate(mpu6500_t *mpu)
  * Reads one MPU-6500 sample, converts it and logs it. Called with every heartbeat; blocks for two I2C transfers.
  * A failed read is logged and dropped, the next heartbeat reads again.
  * calibrated: whether the boot calibration succeeded; only logged.
- * Implements: SRS-APP-006, SRS-APP-007, SRS-APP-008 */
-static void mpu_sample(const mpu6500_t *mpu, bool calibrated)
+ * Returns the state for the LCD: LCD_PAGE_OK or LCD_PAGE_ERR.
+ * Implements: SRS-APP-006, SRS-APP-007, SRS-APP-008, SRS-APP-012 */
+static lcd_page_state_t mpu_sample(const mpu6500_t *mpu, bool calibrated)
 {
     mpu6500_raw_t raw = {0};
     mpu6500_sample_t sample = {0};
@@ -207,6 +211,8 @@ static void mpu_sample(const mpu6500_t *mpu, bool calibrated)
         // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
         ESP_LOGW(TAG, "mpu6500: %s failed (err=%s/0x%x)", step, esp_err_to_name(err), (unsigned)err);
     }
+
+    return (err == ESP_OK) ? LCD_PAGE_OK : LCD_PAGE_ERR;
 }
 
 /**
@@ -223,9 +229,9 @@ typedef struct {
 } app_bmp_t;
 
 /* Starts a forced measurement unless one is still pending. Called with the heartbeat.
- * Blocks for one I2C write (at most APP_BMP280_TIMEOUT_MS on a stuck bus).
- * Implements: SRS-APP-001, SRS-APP-003 */
-static void bmp_start(app_bmp_t *bmp)
+ * Blocks for one I2C write (at most APP_BMP280_TIMEOUT_MS on a stuck bus). A failed start sets the LCD state to ERR.
+ * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-012 */
+static void bmp_start(app_bmp_t *bmp, lcd_page1_t *page)
 {
     if (bmp->ok && !bmp->pending) {
         const esp_err_t err = bmp280_start_measurement(&bmp->dev);
@@ -235,6 +241,7 @@ static void bmp_start(app_bmp_t *bmp)
             bmp->tries = 0U;
             bmp->start_us = esp_timer_get_time();
         } else {
+            page->bmp_state = LCD_PAGE_ERR;
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
             ESP_LOGW(TAG, "bmp280: start failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
         }
@@ -243,9 +250,9 @@ static void bmp_start(app_bmp_t *bmp)
 
 /* Polls the pending measurement until it is done or APP_BMP280_READ_TIMEOUT_US has passed since the start.
  * Called every 10 ms loop; does not wait for the conversion, but blocks for up to two I2C transfers
- * (at most 2 x APP_BMP280_TIMEOUT_MS on a stuck bus).
- * Implements: SRS-APP-002, SRS-APP-003, SRS-APP-004 */
-static void bmp_poll(app_bmp_t *bmp)
+ * (at most 2 x APP_BMP280_TIMEOUT_MS on a stuck bus). Stores the result, value or error, for the LCD in page.
+ * Implements: SRS-APP-002, SRS-APP-003, SRS-APP-004, SRS-APP-012 */
+static void bmp_poll(app_bmp_t *bmp, lcd_page1_t *page)
 {
     if (bmp->pending) {
         bmp280_raw_t raw = {0};
@@ -263,12 +270,17 @@ static void bmp_poll(app_bmp_t *bmp)
                 /* Integer log (no float): 0.01 degC and whole Pa (Q24.8 >> 8). Raw values stay in the line so a PC
                  * tool can recompute the result from the same input (task 3c verification). */
                 const uint32_t press_pa = meas.press_q24_8_pa >> BMP280_PRESS_FRAC_BITS;
+
+                page->temp_centi_c = meas.temp_centi_c;
+                page->press_pa = press_pa;
+                page->bmp_state = LCD_PAGE_OK;
                 // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
                 ESP_LOGI(TAG,
                          "bmp280: sample temp_centi_c=%" PRId32 " press_pa=%" PRIu32 " adc_t=%" PRId32 " adc_p=%" PRId32
                          " tries=%" PRIu32 " wait_us=%" PRId64,
                          meas.temp_centi_c, press_pa, raw.adc_t, raw.adc_p, bmp->tries, wait_us);
             } else {
+                page->bmp_state = LCD_PAGE_ERR;
                 // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
                 ESP_LOGW(TAG, "bmp280: compensate failed adc_t=%" PRId32 " adc_p=%" PRId32 " (err=%s/0x%x)", raw.adc_t,
                          raw.adc_p, esp_err_to_name(comp_err), (unsigned)comp_err);
@@ -279,6 +291,7 @@ static void bmp_poll(app_bmp_t *bmp)
             /* Timeout (still NOT_FINISHED) or a bus/sensor error. Drop this measurement; the next heartbeat
              * starts a new one. Recovery (re-init, DEGRADED mode) comes with Step 8 (DEV-004). */
             bmp->pending = false;
+            page->bmp_state = LCD_PAGE_ERR;
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
             ESP_LOGW(TAG, "bmp280: read failed tries=%" PRIu32 " wait_us=%" PRId64 " (err=%s/0x%x)", bmp->tries,
                      wait_us, esp_err_to_name(err), (unsigned)err);
@@ -303,27 +316,40 @@ static void wait_sensor_power_up(void)
     }
 }
 
-/* Initialises the LCD and shows a fixed test text. Blocks for about 50 ms, boot only.
- * Bring-up only: the text is replaced by page 1 (SRS-APP-009). The 16 characters of line 1 drive every data line both
- * ways, so a wiring fault shows: wrong characters for swapped wires, also a blank screen for a loose one.
- * Implements: SRS-APP-015 */
-static void lcd_start(lcd1602_t *lcd)
+/* Writes page 1 to the display: 32 characters, about 2.4 ms of busy waiting by the driver's delays.
+ * Returns false after an error. The caller then stops using the display: the driver would reject every further write,
+ * and the same warning would repeat every second. Implements: SRS-APP-009, SRS-APP-012, SRS-APP-013 */
+static bool lcd_show_page1(lcd1602_t *lcd, const lcd_page1_t *page)
+{
+    lcd_page_text_t text = {0};
+    esp_err_t err = lcd_page1_format(page, &text);
+
+    for (uint8_t row = 0U; (row < LCD_PAGE_ROWS) && (err == ESP_OK); row++) {
+        err = lcd1602_write(lcd, row, 0U, text.line[row]);
+    }
+    if (err != ESP_OK) {
+        // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
+        ESP_LOGW(TAG, "lcd: write failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
+    }
+
+    return (err == ESP_OK);
+}
+
+/* Initialises the LCD and shows page 1 with the content given. Blocks for about 50 ms, boot only.
+ * Returns false if the LCD cannot be used; the application then runs without it.
+ * Implements: SRS-APP-009, SRS-APP-015 */
+static bool lcd_start(lcd1602_t *lcd, const lcd_page1_t *page)
 {
     const lcd1602_config_t cfg = {.pin_rs = APP_LCD_RS_GPIO,
                                   .pin_e = APP_LCD_E_GPIO,
                                   .pin_data = {APP_LCD_D4_GPIO, APP_LCD_D5_GPIO, APP_LCD_D6_GPIO, APP_LCD_D7_GPIO}};
+    bool ok = (lcd1602_init(lcd, &cfg) == ESP_OK); /* Error already logged by the driver. */
 
-    if (lcd1602_init(lcd, &cfg) == ESP_OK) { /* Error already logged by the driver. */
-        esp_err_t err = lcd1602_write(lcd, 0U, 0U, "0123456789ABCDEF");
-
-        if (err == ESP_OK) {
-            err = lcd1602_write(lcd, 1U, 0U, "LCD test line 2");
-        }
-        if (err != ESP_OK) {
-            // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGW(TAG, "lcd: write failed (err=%s/0x%x)", esp_err_to_name(err), (unsigned)err);
-        }
+    if (ok) {
+        ok = lcd_show_page1(lcd, page);
     }
+
+    return ok;
 }
 
 /**
@@ -331,10 +357,11 @@ static void lcd_start(lcd1602_t *lcd)
  * CONFIG_ESP_MAIN_TASK_STACK_SIZE). Logs the boot info, initialises the LED, button, LCD and I2C bus, waits for the
  * sensor power-up time, scans the bus once and initialises the BMP280 and the MPU-6500 incl. gyroscope calibration.
  * Then runs the 10 ms main loop forever: button sampling and BMP280 result polling every loop; every 1 s the heartbeat
- * (LED toggle + log) and the start of a BMP280 forced measurement and one MPU-6500 read. Never returns. Init failures
- * are logged and the loop keeps running without that part.
+ * (LED toggle + log), the start of a BMP280 forced measurement, one MPU-6500 read and one LCD refresh. Never returns.
+ * Init failures are logged and the loop keeps running without that part.
  *
- * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-006, SRS-APP-007, SRS-APP-008
+ * Implements: SRS-APP-001, SRS-APP-003, SRS-APP-006, SRS-APP-007, SRS-APP-008, SRS-APP-012, SRS-APP-013,
+ *             SRS-APP-015
  */
 // cppcheck-suppress misra-c2012-8.4 ; Deviation DEV-001: entry point called by ESP-IDF startup
 void app_main(void)
@@ -347,8 +374,9 @@ void app_main(void)
     const bool led_ok = (app_led_init() == ESP_OK);
     (void)app_button_init(); /* Result already logged by the module. */
     /* LCD (Step 7). Not essential either. Before the sensors: their init and calibration can take seconds. */
-    static lcd1602_t s_lcd = {0}; /* Static storage like the sensor instances below. */
-    lcd_start(&s_lcd);
+    static lcd1602_t s_lcd = {0};     /* Static storage like the sensor instances below. */
+    static lcd_page1_t s_page1 = {0}; /* All zero: no measurement yet, shown as dashes. */
+    bool lcd_ok = lcd_start(&s_lcd, &s_page1);
     /* I2C bus + one scan at boot (Step 4). Not essential: on failure the error is logged by the
      * module and the main loop keeps running, like the LED and button above. */
     uint32_t i2c_found = 0U;
@@ -377,10 +405,16 @@ void app_main(void)
                                           .accel_range = APP_MPU6500_ACCEL_RANGE,
                                           .gyro_range = APP_MPU6500_GYRO_RANGE};
         mpu_ok = (mpu6500_init(&s_mpu, &mpu_cfg) == ESP_OK); /* Error already logged by the driver. */
-
-        if (mpu_ok) {
-            mpu_calibrated = mpu_calibrate(&s_mpu);
-        }
+    }
+    /* A failed init, also of the I2C bus, is an error; otherwise the first measurement is still to come. */
+    s_page1.bmp_state = s_bmp.ok ? LCD_PAGE_NO_DATA : LCD_PAGE_ERR;
+    s_page1.mpu_state = mpu_ok ? LCD_PAGE_NO_DATA : LCD_PAGE_ERR;
+    /* Before the calibration, which can take several seconds: an init error must be visible at once. */
+    if (lcd_ok) {
+        lcd_ok = lcd_show_page1(&s_lcd, &s_page1);
+    }
+    if (mpu_ok) {
+        mpu_calibrated = mpu_calibrate(&s_mpu);
     }
     bool led_on = false;
 
@@ -396,17 +430,24 @@ void app_main(void)
 
         /* 2) BMP280: poll the measurement started by an earlier heartbeat (no waiting for the conversion). Runs
          * before the heartbeat so a new start is first polled one loop (about 10 ms) later. */
-        bmp_poll(&s_bmp);
+        bmp_poll(&s_bmp, &s_page1);
 
         /* 3) Heartbeat: every APP_HEARTBEAT_PERIOD_MS, toggle the LED, log, read the MPU-6500, start a BMP280
-         * measurement. */
+         * measurement, refresh the LCD. The BMP280 values on the LCD come from the previous heartbeat. */
         loops++;
         if (loops >= HEARTBEAT_LOOPS) {
             loops = 0U;
             if (mpu_ok) {
-                mpu_sample(&s_mpu, mpu_calibrated);
+                s_page1.mpu_state = mpu_sample(&s_mpu, mpu_calibrated);
             }
-            bmp_start(&s_bmp);
+            bmp_start(&s_bmp, &s_page1);
+
+            int64_t lcd_us = 0; /* Duration of this refresh; 0 without a working LCD. */
+            if (lcd_ok) {
+                const int64_t lcd_start_us = esp_timer_get_time();
+                lcd_ok = lcd_show_page1(&s_lcd, &s_page1);
+                lcd_us = esp_timer_get_time() - lcd_start_us;
+            }
             if (led_ok) {
                 led_on = !led_on;
                 const esp_err_t err = app_led_set(led_on);
@@ -421,8 +462,10 @@ void app_main(void)
              * Logged with the heartbeat so the stack size can be verified (coding standard M5). */
             const uint32_t stack_free_min_bytes = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
             // cppcheck-suppress [misra-c2012-10.1, misra-c2012-10.4] ; Deviation DEV-002: ESP-IDF log macro
-            ESP_LOGI(TAG, "alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s stack_free_min_bytes=%" PRIu32, count,
-                     uptime_ms, led_ok ? (led_on ? "on" : "off") : "n/a", stack_free_min_bytes);
+            ESP_LOGI(TAG,
+                     "alive: count=%" PRIu32 " uptime_ms=%" PRId64 " led=%s stack_free_min_bytes=%" PRIu32
+                     " lcd_us=%" PRId64,
+                     count, uptime_ms, led_ok ? (led_on ? "on" : "off") : "n/a", stack_free_min_bytes, lcd_us);
             count++;
         }
 
